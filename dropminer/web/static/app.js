@@ -20,7 +20,7 @@
     modalCampaign: null,
     filters: {
       platform: "all",
-      status: "active",
+      status: "all",
       linkedOnly: false,
       search: "",
     },
@@ -586,13 +586,47 @@
       (state.snapshot?.sub_rewards || []).map((s) => String(s.game_name || "").toLowerCase()).filter(Boolean)
     );
 
-    const list = state.campaigns.filter((c) => {
+    const skipUnlinked = !!state.snapshot?.config?.skip_unlinked_campaigns;
+    const isInactive = (c) => c.status !== "active" || c.is_finished || !c.is_account_linked;
+
+    const baseList = state.campaigns.filter((c) => {
       if (f.platform !== "all" && c.platform !== f.platform) return false;
-      if (f.status === "active" && !(c.status === "active" && !c.is_finished)) return false;
-      if (f.status === "finished" && !c.is_finished) return false;
-      if (f.status === "expired" && c.status !== "expired") return false;
       if (f.linkedOnly && !c.is_account_linked) return false;
       if (q && !(c.game_name.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    const counts = {
+      all: baseList.length,
+      active: baseList.filter((c) => c.status === "active" && !c.is_finished).length,
+      unlinked: baseList.filter((c) => !c.is_account_linked && c.status !== "expired").length,
+      upcoming: baseList.filter((c) => c.status === "upcoming").length,
+      inactive: baseList.filter(isInactive).length,
+      finished: baseList.filter((c) => c.is_finished && c.status !== "expired").length,
+      expired: baseList.filter((c) => c.status === "expired").length,
+    };
+    const pillLabels = {
+      all: "Hepsi",
+      active: "Aktif",
+      unlinked: "Bağlantı Gerekli",
+      upcoming: "Yaklaşan",
+      inactive: "Pasif / Diğer",
+      finished: "Tamamlanan",
+      expired: "Süresi Dolan",
+    };
+    $("filterStatus").querySelectorAll(".pill[data-val]").forEach((btn) => {
+      const v = btn.dataset.val;
+      if (pillLabels[v]) btn.textContent = `${pillLabels[v]} (${counts[v] ?? 0})`;
+      btn.classList.toggle("active", v === f.status);
+    });
+
+    const list = baseList.filter((c) => {
+      if (f.status === "active") return c.status === "active" && !c.is_finished;
+      if (f.status === "unlinked") return !c.is_account_linked && c.status !== "expired";
+      if (f.status === "upcoming") return c.status === "upcoming";
+      if (f.status === "inactive") return isInactive(c);
+      if (f.status === "finished") return c.is_finished && c.status !== "expired";
+      if (f.status === "expired") return c.status === "expired";
       return true;
     });
 
@@ -614,12 +648,12 @@
 
       const unlinked = !c.is_account_linked
         ? `<div class="warn-banner">
-            <span>Oyun hesabı bağlı değil</span>
+            <span>🔗 Oyun hesabı bağlı değil${skipUnlinked ? " (madencilikte atlanıyor)" : ""}</span>
             ${c.account_link_url ? `<a href="${esc(safeUrl(c.account_link_url))}" target="_blank" rel="noopener">Bağla ↗</a>` : ""}
           </div>`
         : "";
 
-      const rewardsHtml = c.rewards.map((r) => {
+      const rewardsHtml = c.rewards.length ? c.rewards.map((r) => {
         const img = r.image_url ? `<img class="reward-img" src="${esc(r.image_url)}" alt="" loading="lazy" />` : "";
         let right = "";
         if (r.is_claimed) {
@@ -638,7 +672,7 @@
             ${right}
           </div>
         `;
-      }).join("");
+      }).join("") : `<div class="empty-muted" style="padding:6px 0;font-size:12px;">Ödül detayları henüz yayınlanmadı.</div>`;
 
       const hasSubReward = subGames.has(c.game_name.toLowerCase());
       const watchBtn = c.status === "active" && !c.is_finished
@@ -649,16 +683,31 @@
         ? `<button class="btn btn-secondary btn-sm" data-action="camp-channels" data-plat="${esc(c.platform)}" data-cid="${esc(c.id)}">☰ ${esc(t("btn_channels_modal"))}</button>`
         : "";
 
+      const cardCls = [
+        "campaign-card",
+        !c.is_account_linked ? "camp-unlinked" : "",
+        c.status === "upcoming" ? "camp-upcoming" : "",
+        c.status === "expired" ? "camp-expired" : "",
+      ].filter(Boolean).join(" ");
+      const statusChip = c.status === "upcoming"
+        ? `<span class="status-chip nav-badge-info">Yaklaşan</span>`
+        : c.status === "expired"
+          ? `<span class="status-chip">Süresi Dolan</span>`
+          : c.is_finished
+            ? `<span class="status-chip status-watching">Tamamlandı</span>`
+            : "";
+
       return `
-        <article class="campaign-card">
+        <article class="${cardCls}">
           <div class="camp-head">
             ${thumb}
             <div class="camp-info">
               <div class="camp-badges">
                 ${platBadge(c.platform, c.platform)}
                 ${scopeBadge}
+                ${!c.is_account_linked ? `<span class="status-chip nav-badge-warn">🔗 Bağlantı Gerekli</span>` : ""}
                 ${hasSubReward ? `<button type="button" class="status-chip nav-badge-warn" data-jump="subrewards" style="border:none;cursor:pointer;" title="Bu oyun için abonelik ödülü de var">💎 Abonelik</button>` : ""}
-                ${c.is_finished ? `<span class="status-chip status-watching">Tamamlandı</span>` : ""}
+                ${statusChip}
               </div>
               <div class="camp-game" title="${esc(c.game_name)}">${esc(c.game_name)}</div>
               <div class="camp-name" title="${esc(c.name)}">${esc(c.name)}</div>
@@ -1009,6 +1058,10 @@
     $("cfgSteamIds").value = (cfg.steam_watch_ids || []).join("\n");
     $("cfgYoutubeChannels").value = (cfg.youtube_watch_channels || []).join("\n");
     $("cfgSoopChannels").value = (cfg.soop_watch_channels || []).join(", ");
+    $("cfgVkvideoChannels").value = (cfg.vkvideo_watch_channels || []).join(", ");
+    $("cfgBilibiliRooms").value = (cfg.bilibili_watch_rooms || []).join(", ");
+    $("cfgDouyuRooms").value = (cfg.douyu_watch_rooms || []).join(", ");
+    $("cfgFacebookChannels").value = (cfg.facebook_watch_channels || []).join(", ");
 
     const enabledMap = cfg.enabled_platforms || {};
     $("cfgEnabledPlatforms").innerHTML = Object.values(state.snapshot?.platforms || {}).map((p) => `
@@ -1527,6 +1580,10 @@
         steam_watch_ids: splitList($("cfgSteamIds").value),
         youtube_watch_channels: splitList($("cfgYoutubeChannels").value),
         soop_watch_channels: splitList($("cfgSoopChannels").value),
+        vkvideo_watch_channels: splitList($("cfgVkvideoChannels").value),
+        bilibili_watch_rooms: splitList($("cfgBilibiliRooms").value),
+        douyu_watch_rooms: splitList($("cfgDouyuRooms").value),
+        facebook_watch_channels: splitList($("cfgFacebookChannels").value),
         enabled_platforms: Object.fromEntries(
           Array.from(document.querySelectorAll("[data-enable-plat]")).map((el) => [el.dataset.enablePlat, el.checked])
         ),

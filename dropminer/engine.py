@@ -52,7 +52,11 @@ def _parse_iso(value: str | None) -> datetime | None:
 
 
 _LOG_LEVEL_ORDER = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40}
-_GENERIC_GAME_NAMES = {"", "twitch", "kick", "chzzk", "soop", "steam", "youtube", "just chatting"}
+_GENERIC_GAME_NAMES = {
+    "", "twitch", "kick", "chzzk", "soop", "steam", "youtube",
+    "vkvideo", "vk video live", "bilibili", "bilibili live", "douyu", "facebook", "facebook gaming",
+    "just chatting",
+}
 
 
 def _norm(text: str) -> str:
@@ -92,6 +96,18 @@ def parse_queue_target(raw: str, default_platform: str = "kick") -> tuple[str, s
         if "steamcommunity.com" in host and parts:
             ch = parts[-1]
             return "steam", ch, f"https://steamcommunity.com/broadcast/watch/{ch}"
+        if "vkvideo.ru" in host and parts:
+            ch = parts[0]
+            return "vkvideo", ch, f"https://live.vkvideo.ru/{ch}"
+        if "bilibili.com" in host and parts:
+            ch = next((p for p in reversed(parts) if p.isdigit()), parts[0])
+            return "bilibili", ch, f"https://live.bilibili.com/{ch}"
+        if "douyu.com" in host and parts:
+            ch = next((p for p in reversed(parts) if p.isdigit()), parts[0])
+            return "douyu", ch, f"https://www.douyu.com/{ch}"
+        if ("facebook.com" in host or "fb.gg" in host) and parts:
+            ch = parts[1] if parts[0].lower() in ("gaming", "watch", "live") and len(parts) > 1 else parts[0]
+            return "facebook", ch, f"https://www.facebook.com/{ch}/live/"
         if "youtube.com" in host or "youtu.be" in host:
             if "youtu.be" in host and parts:
                 return "youtube", f"watch?v={parts[0]}", text
@@ -122,6 +138,16 @@ def parse_queue_target(raw: str, default_platform: str = "kick") -> tuple[str, s
     if plat == "youtube":
         url = text if text.startswith("http") else f"https://www.youtube.com/{text}"
         return "youtube", text, url
+    if plat == "vkvideo":
+        ch = text.lstrip("@")
+        return "vkvideo", ch, f"https://live.vkvideo.ru/{ch}"
+    if plat == "bilibili":
+        return "bilibili", text, f"https://live.bilibili.com/{text}"
+    if plat == "douyu":
+        return "douyu", text, f"https://www.douyu.com/{text}"
+    if plat == "facebook":
+        ch = text.lstrip("@")
+        return "facebook", ch, f"https://www.facebook.com/{ch}/live/"
     raise ValueError(f"Desteklenmeyen platform: {plat}")
 
 
@@ -410,8 +436,12 @@ class MinerEngine:
                 result.append(c.to_public_dict())
         result.sort(
             key=lambda item: (
-                0 if item["status"] == "active" and not item["is_finished"] else (1 if item["status"] == "active" else 2),
-                item["ends_at"] or "9999",
+                0 if item["status"] == "active" and not item["is_finished"] and item.get("is_account_linked", True)
+                else (1 if item["status"] == "active" and not item["is_finished"]
+                else (2 if item["status"] == "upcoming"
+                else (3 if item["status"] == "active" and item["is_finished"]
+                else 4))),
+                (item["starts_at"] if item["status"] == "upcoming" else item["ends_at"]) or "9999",
             )
         )
         return result
@@ -1003,6 +1033,10 @@ class MinerEngine:
             ("steam", old_cfg.steam_watch_ids != new_cfg.steam_watch_ids),
             ("youtube", old_cfg.youtube_watch_channels != new_cfg.youtube_watch_channels),
             ("soop", old_cfg.soop_watch_channels != new_cfg.soop_watch_channels),
+            ("vkvideo", old_cfg.vkvideo_watch_channels != new_cfg.vkvideo_watch_channels),
+            ("bilibili", old_cfg.bilibili_watch_rooms != new_cfg.bilibili_watch_rooms),
+            ("douyu", old_cfg.douyu_watch_rooms != new_cfg.douyu_watch_rooms),
+            ("facebook", old_cfg.facebook_watch_channels != new_cfg.facebook_watch_channels),
         )
         for plat_name, changed in watchlist_checks:
             if changed and plat_name in self._runtimes:

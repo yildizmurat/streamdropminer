@@ -1,25 +1,101 @@
-# streamdropminer
+<p align="center">
+  <img src="assets/icon.png" alt="streamdropminer" width="84" />
+</p>
 
-Twitch, Kick, CHZZK, SOOP, Steam Yayın ve YouTube Gaming üzerindeki oyun ödüllerini (Drops) **video indirmeden**, arka planda ve **ultra düşük internet kotasıyla** takip edip toplayan çoklu platform madencisi.
+<h1 align="center">streamdropminer</h1>
 
-Windows masaüstü uygulaması, Linux uygulaması, Raspberry Pi / ekransız sunucu (`.env` + `systemd` + Docker), Chrome/Firefox eklentisi, Android uygulaması (Kotlin/Jetpack Compose + PWA + Termux) ve canlı web kontrol paneli içerir.
+<p align="center">
+  <strong>Low-bandwidth, multi-platform stream drop miner (10 platforms) — no video downloading.</strong><br/>
+  <strong>Video indirmeden çalışan, ultra düşük kotalı çoklu platform drop madencisi (10 platform).</strong>
+</p>
+
+<p align="center">
+  <a href="#english">🇬🇧 English</a> •
+  <a href="#turkce">🇹🇷 Türkçe</a> •
+  <a href="https://github.com/yildizmurat/streamdropminer/releases">Releases / Sürümler</a> •
+  <a href="https://github.com/yildizmurat/streamdropminer/wiki">Wiki</a> •
+  <a href="docs/wiki/Home.md">Docs</a> •
+  <a href="durum.md">durum.md</a>
+</p>
+
+---
+
+<a id="english"></a>
+## 🇬🇧 English
+
+**streamdropminer** monitors and farms game stream drops in the background across **10 platforms** with minimal bandwidth usage (typically a few KB/min instead of ~45 MB/min for 1080p60 video).
+
+It ships with a **Windows & Linux desktop app** (`PyQt6-WebEngine` + system tray), a **headless server mode** for Raspberry Pi / Linux VPS (`.env` + `systemd` + Docker), a **Chrome/Edge/Brave/Firefox companion extension**, an **Android companion app** (Kotlin / Jetpack Compose + PWA + Termux), and a real-time web control panel.
+
+Originally written with inspiration from [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) (MIT), [kickautodrops](https://github.com/PBA4EVSKY/kickautodrops) (MIT), [KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner), [StreamDropCollector](https://github.com/tsgsOFFICIAL/StreamDropCollector) (MIT), and [chzzk-drop-keeper](https://github.com/cm745633/chzzk-drop-keeper) (MIT).
+
+### Supported Platforms (10)
+
+| Platform | Tier | Low-Bandwidth Method | Auto-Claim |
+| :--- | :--- | :--- | :--- |
+| **Twitch** | Full | Lowest-quality HLS `.m3u8` + `.ts` **HTTP `HEAD`** (+ optional Spade GQL) | Yes |
+| **Kick** | Full | Viewer WebSocket + HLS `HEAD` (fallback: muted `PyQt6-WebEngine` Browser Lite) | Yes |
+| **CHZZK (Naver)** | Full | Public campaign discovery + HLS `HEAD` | Yes |
+| **SOOP** *(ex-AfreecaTV)* | Live `[Drops]` | `is_drops=1` live discovery + lightweight polling | Via SOOP Inventory |
+| **VK Video Live** *(ex-VK Play Live)* | Live `[Drops]` | Homepage/watchlist discovery + HLS `HEAD` | `live.vkvideo.ru/app/drops` |
+| **Bilibili Live** | Watchlist | Room API + lowest-quality HLS `HEAD` | Via Bilibili event page |
+| **Douyu** | Watchlist | Public `RoomApi` live polling | Via Douyu event page |
+| **Steam Broadcast** | Watchlist + Trending | `getbroadcastmpd` + `heartbeat` + HLS `HEAD` | Automatic (inventory) |
+| **YouTube Gaming** | Watchlist | `api/stats/playback` + `watchtime` + HLS `HEAD` | Automatic (linked account) |
+| **Facebook Gaming** *(fb.gg)* | Watchlist | Desktop muted `PyQt6-WebEngine` (media segments blocked) | None *(Meta retired Drops API)* |
+
+> **Note on excluded platforms & tools:** Trovo (DNS unreachable), DLive (discontinued), OPENREC (redirects to `mellow-fan.com`), Rumble (Cloudflare `HTTP 403`), TikTok LIVE (signed mobile API), and Discord Quests (self-bot risk) are not included. Anti-bot/CAPTCHA bypass tools (`undetected-chromedriver`, `curl_cffi` TLS impersonation, Cloudflare solvers) and Chrome `.crx` loading are intentionally **not** included — see [durum.md](durum.md).
+
+### Key Features (`v1.1.0`)
+
+- **Subscription / Gift-Sub Reward Reminders:** Detects Twitch *Support a Streamer* (`fetchRewardCampaigns`), Kick non-watch subscription/gift rules, and CHZZK non-`TIME_BASED` rewards. Instead of wasting watch time, it alerts you when matching campaigns exist for your priority, watched, active-drop, or recently claimed games (web banner, **Sub Rewards** tab, campaign badge, tray notification, Discord webhook, Telegram bot, and extension badge).
+- **All Campaigns Visible (including Inactive):** Shows active, **unlinked / account-link-required**, **upcoming**, **finished**, and **expired** campaigns with live pill counts, clear badges, and direct account-linking buttons.
+- **Smart Scheduling & Switching:** `ending_soonest`, `lowest_availability`, and `priority_only` modes; game priority & exclusion lists; higher-priority preemption with configurable online delay; upcoming campaign wake-up scheduler; Kick drop scope (`all`, `streamers_first`, `streamers_only`, `general_only`); automatic switch when a Kick streamer changes games; optional Twitch `AvailableDrops` validation; Twitch bonus Channel Points auto-claim; broadcaster language filter; tracked live channels table.
+- **Custom Watch Queue:** Add any channel/URL with a target minute limit (`0` = unlimited). Elapsed time ticks only while live; offline channels are flagged `RETRY` and revisited later; supports pause/resume/stop/reset/reorder and **Add single / Add all channels** straight from campaign modals (with avatars).
+- **Flexible Login & Cookie Import:** Normal embedded Chromium login window, one-click companion browser extension, Netscape `cookies.txt` / JSON import (paste or file upload), optional local `browser-cookie3` import, or `.env` variables for headless devices.
+- **Desktop, Headless & UI Polish:** Dark/Light theme, 8 UI languages (`TR`, `EN`, `FR`, `DE`, `ES`, `RU`, `PL`, `PT`), HTTP/SOCKS proxy support, Windows/Linux OS autostart, `--tray` / `--log` / `--version` / `--allow-multiple` CLI flags, single-instance lock (`data/lock.file`), state-colored tray icon, Kick Browser Lite controls (enforce mute, hide `<video>`, always-on-top mini player, persistent profile), and redacted JSON debug dump (`/api/debug/dump`).
+
+### Quick Start
+
+- **Pre-built binaries:** Download from [GitHub Releases](https://github.com/yildizmurat/streamdropminer/releases) (Windows x64 `.zip`, Linux Desktop x64, Linux Headless x64/arm64, Android APK, Chrome `.zip`, Firefox `.xpi`).
+  - On Windows, extract the ZIP and run `streamdropminer.exe` (keep it inside the folder alongside `_internal/`).
+- **From source (Desktop):**
+  ```bash
+  pip install -r requirements-desktop.txt
+  python main.py --desktop
+  ```
+- **From source (Raspberry Pi / Headless):**
+  ```bash
+  pip install -r requirements-core.txt
+  cp .env.example .env   # set SDM_HOST=0.0.0.0, SDM_PORT=8765, SDM_WEB_PASSWORD=...
+  python main.py --headless
+  ```
+  Or install as a `systemd` service (`./deploy/install-linux.sh --headless --systemd`) or run with Docker (`docker compose up -d --build`).
+- **Build Windows/Linux executable locally:**
+  ```bash
+  python build/build_desktop.py             # Desktop (includes PyQt6-WebEngine)
+  python build/build_desktop.py --headless  # Lightweight headless binary
+  ```
+- **Build browser extensions:** `python extension/build_extension.py`
+
+### Documentation & Security
+
+- Full bilingual wiki: [docs/wiki/Home.md](docs/wiki/Home.md) — [Installation](docs/wiki/Installation.md) · [Platforms](docs/wiki/Platforms.md) · [Features & Config](docs/wiki/Features-and-Configuration.md) · [Troubleshooting](docs/wiki/Troubleshooting.md).
+- Credentials are stored locally in `data/sessions.dat` (encrypted with **Windows DPAPI** on Windows, `0600` permissions on POSIX) and never sent to third-party servers.
+- Unofficial web/GQL endpoints are used; use solely with your own personal account at your own responsibility.
+
+---
+
+<a id="turkce"></a>
+## 🇹🇷 Türkçe
+
+**streamdropminer**, **10 yayın platformundaki** oyun ödüllerini (Drops) **video indirmeden**, arka planda ve **ultra düşük internet kotasıyla** takip edip toplayan çoklu platform madencisidir (1080p60 ~45 MB/dk yerine genellikle birkaç KB/dk).
+
+**Windows ve Linux masaüstü uygulaması** (`PyQt6-WebEngine` + sistem tepsisi), Raspberry Pi / ekransız sunucu modu (`.env` + `systemd` + Docker), **Chrome/Edge/Brave/Firefox eklentisi**, **Android uygulaması** (Kotlin / Jetpack Compose + PWA + Termux) ve canlı web kontrol paneli içerir.
 
 Mimari olarak [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) (MIT), [kickautodrops](https://github.com/PBA4EVSKY/kickautodrops) (MIT), [KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner), [StreamDropCollector](https://github.com/tsgsOFFICIAL/StreamDropCollector) (MIT) ve [chzzk-drop-keeper](https://github.com/cm745633/chzzk-drop-keeper) (MIT) projelerinden esinlenilerek özgün olarak yazılmıştır.
 
----
-
-## Öne Çıkan Özellikler (v1.1)
-
-- **Abonelik / Hediye Abonelik Ödülü Hatırlatıcısı:** Twitch (*Support a Streamer* / `fetchRewardCampaigns`), Kick (izleme dışı abonelik/hediye kuralları) ve CHZZK (süre dışı ödül koşulları) üzerindeki ücretli kampanyaları otomatik tespit eder; boşa izlemek yerine **öncelikli, izlediğiniz, aktif drop'u olan veya ödül aldığınız oyunlarda** çıktığında web paneli banner'ı, masaüstü tepsi bildirimi, Discord webhook, Telegram bot ve tarayıcı eklentisi rozetiyle hatırlatır.
-- **TwitchDropsMiner'dan gelen özellikler:** Sıfır video HLS `HEAD`, 3 öncelik modu (`ending_soonest`, `lowest_availability`, `priority_only`), `AvailableDrops` yayın doğrulaması, daha yüksek öncelikli kampanya açılınca otomatik geçiş (+ çevrimiçi bekleme süresi), yaklaşan kampanya başlangıç zamanlayıcısı, takip edilen canlı kanallar tablosu, yayıncı dili filtresi, Twitch bonus kanal puanı otomatik toplama, HTTP/SOCKS proxy, işletim sistemi başlangıcına ekleme (Windows `HKCU\...\Run` / Linux XDG autostart), `--tray` / `--log` / `--version` CLI bayrakları, tek-örnek kilidi (`data/lock.file`), durum renkli sistem tepsisi ikonu, gizli verilerden arındırılmış hata ayıklama JSON dışa aktarımı ve aynı Twitch hesabıyla izleme uyarısı.
-- **KickDropsMiner'dan gelen özellikler:** Hedef dakikalı (`0` = sınırsız) özel izleme kuyruğu (çevrimdışıysa `TEKRAR` etiketiyle atlayıp sonra geri dönme, yalnızca canlıyken süre işleme, duraklat/devam/durdur/sıfırla/sırala), kampanya katılımcı kanal önizleme modalı (avatarlarla tekli veya **Tümünü Kuyruğa Ekle**), isteğe bağlı `browser-cookie3` ile Chrome/Edge/Firefox/Brave'den çerez alma, Kick Tarayıcı Lite için zorunlu sessize alma / `<video>` gizleme / her zaman üstte mini oynatıcı / kalıcı profil (`data/browser_profile/kick`), açık/koyu tema ve çoklu dil arayüzü (TR, EN, FR, DE, ES, RU, PL, PT).
-- **kickautodrops'tan gelen özellikler:** Netscape `cookies.txt` (*Get cookies.txt LOCALLY*) ve JSON çerez içe aktarma (yapıştır veya dosya seç — 6 platformun tamamı için), Kick drop kapsamı (`all`, `streamers_first` = önce yayıncı drop'ları, çevrimdışıysa genel, `streamers_only`, `general_only`), izlenen yayıncı başka oyuna geçince otomatik kanal değiştirme ve isteğe bağlı Telegram Bot bildirimleri.
-
-> **Kasıtlı olarak eklenmeyenler:** Anti-bot / Cloudflare atlatma araçları (`undetected-chromedriver`, `curl_cffi` TLS parmak izi taklidi, CAPTCHA çözücüler) ve `PyQt6-WebEngine` tarafından yerel olarak desteklenmeyen Chrome `.crx` eklenti yüklemesi eklenmemiştir. Güvenlik doğrulaması çıkarsa kullanıcı bunu normal tarayıcı penceresinde tamamlar.
-
----
-
-## Desteklenen Platformlar
+### Desteklenen Platformlar (10)
 
 | Platform | Destek Seviyesi | Düşük Kota Yöntemi | Otomatik Ödül Alma |
 | :--- | :--- | :--- | :--- |
@@ -27,89 +103,49 @@ Mimari olarak [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) (M
 | **Kick** | Tam Destek | Viewer WebSocket + HLS `HEAD` (yedek: sessiz `PyQt6-WebEngine` Tarayıcı Lite) | Evet |
 | **CHZZK (Naver)** | Tam Destek | Halka açık kampanya keşfi + HLS `HEAD` | Evet |
 | **SOOP** *(eski AfreecaTV)* | Canlı `[Drops]` | `is_drops=1` canlı yayın keşfi + düşük boyutlu yoklama | SOOP Envanteri'nden |
+| **VK Video Live** *(eski VK Play Live)* | Canlı `[Drops]` | Ana sayfa/takip listesi + HLS `HEAD` | `live.vkvideo.ru/app/drops` |
+| **Bilibili Live** | Takip Listesi | Oda API + en düşük kalite HLS `HEAD` | Bilibili etkinlik sayfasından |
+| **Douyu** | Takip Listesi | Açık `RoomApi` canlı oda yoklaması | Douyu etkinlik sayfasından |
 | **Steam Yayın** | Takip Listesi + Trend | `getbroadcastmpd` + `heartbeat` + HLS `HEAD` | Otomatik (envantere düşer) |
 | **YouTube Gaming** | Takip Listesi | `api/stats/playback` + `watchtime` + HLS `HEAD` | Otomatik (bağlı hesaba) |
+| **Facebook Gaming** *(fb.gg)* | Takip Listesi | Masaüstünde sessiz `PyQt6-WebEngine` (medya parçaları engelli) | Yok *(Meta Drops API kapalı)* |
 
-> **Neden Trovo / TikTok / Discord Quests yok?** Trovo şu an erişilemiyor/kapanmış durumda; TikTok LIVE sıkı imzalı mobil API gerektiriyor; Discord Quests ise kullanıcı token'ıyla self-bot otomasyonunda yüksek hesap kapatma (ban) riski taşıyor. `dropminer/providers/base.py` içindeki `PlatformProvider` arayüzüyle dilediğiniz başka bir platformu kolayca ekleyebilirsiniz.
+> **Eklenmeyen platformlar ve araçlar:** Trovo (DNS hatası), DLive (hizmeti kapandı), OPENREC (`mellow-fan.com`'a yönleniyor), Rumble (Cloudflare `403`), TikTok LIVE (imzalı mobil API) ve Discord Quests (self-bot ban riski) eklenmemiştir. Anti-bot/CAPTCHA atlatma araçları (`undetected-chromedriver`, `curl_cffi` TLS parmak izi taklidi, Cloudflare çözücüler) ve Chrome `.crx` yüklemesi kasıtlı olarak eklenmemiştir — ayrıntılar için [durum.md](durum.md).
 
----
+### Öne Çıkan Özellikler (`v1.1.0`)
 
-## 1. Windows & Linux Masaüstü Uygulaması
+- **Abonelik / Hediye Abonelik Ödülü Hatırlatıcısı:** Twitch (*Support a Streamer* / `fetchRewardCampaigns`), Kick (izleme dışı abonelik/hediye kuralları) ve CHZZK (`TIME_BASED` dışı koşullar) üzerindeki ücretli kampanyaları yakalar; boşa izlemek yerine **öncelikli, izlediğiniz, aktif drop'u olan veya ödül aldığınız oyunlarda** çıktığında web paneli banner'ı, **Abonelik** sekmesi, kampanya rozeti, masaüstü tepsi bildirimi, Discord webhook, Telegram bot ve eklenti rozetiyle uyarır.
+- **Aktif Olmayan Kampanyaları Gösterme:** Aktif, **hesap bağlantısı gereken**, **yaklaşan**, **tamamlanan** ve **süresi dolan** tüm kampanyalar canlı sayaçlı filtrelerle ve doğrudan `Bağla ↗` düğmeleriyle varsayılan olarak listelenir.
+- **Akıllı Seçim & Geçiş:** `ending_soonest`, `lowest_availability`, `priority_only` modları; oyun öncelik/hariç tutma listeleri; daha yüksek öncelikli kampanya canlıya geçince otomatik geçiş (+ çevrimiçi bekleme süresi); yaklaşan kampanya başlangıç zamanlayıcısı; Kick drop kapsamı (`all`, `streamers_first`, `streamers_only`, `general_only`); Kick yayıncısı oyun değiştirince otomatik kanal değiştirme; isteğe bağlı Twitch `AvailableDrops` doğrulaması; Twitch bonus kanal puanı otomatik toplama; yayıncı dili filtresi; takip edilen canlı kanallar tablosu.
+- **Özel İzleme Kuyruğu:** Hedef dakikalı (`0` = sınırsız) kanal/URL kuyruğu. Süre yalnızca yayın canlıyken işler; çevrimdışı kanallar `TEKRAR` etiketiyle atlanıp sonra geri dönülür; duraklat/devam/durdur/sıfırla/sırala ve kampanya kanal modalından (avatarlarla) **tekli veya tümünü kuyruğa ekleme**.
+- **Esnek Giriş & Çerez İçe Aktarma:** Normal gömülü Chromium giriş penceresi, tek tıkla tarayıcı eklentisi, Netscape `cookies.txt` / JSON içe aktarma (yapıştır veya dosya seç), isteğe bağlı `browser-cookie3` ve ekransız cihazlar için `.env` desteği.
+- **Masaüstü, Ekransız & Arayüz:** Açık/koyu tema, 8 dil (`TR`, `EN`, `FR`, `DE`, `ES`, `RU`, `PL`, `PT`), HTTP/SOCKS proxy, Windows (`HKCU\...\Run`) / Linux XDG başlangıç kaydı, `--tray` / `--log` / `--version` / `--allow-multiple` CLI bayrakları, tek-örnek kilidi (`data/lock.file`), durum renkli sistem tepsisi ikonu, Kick Tarayıcı Lite seçenekleri (zorunlu sessize alma, `<video>` gizleme, mini oynatıcı, kalıcı profil) ve gizli verilerden arındırılmış hata ayıklama JSON dışa aktarımı (`/api/debug/dump`).
 
-```bash
-pip install -r requirements-desktop.txt
-```
+### Hızlı Başlangıç
 
-- **Windows:**
-  - `start_desktop.bat` → Yerel masaüstü penceresi (kapatınca sistem tepsisine küçülür).
-  - `start.bat` → Sistem tepsisi + varsayılan tarayıcıda panel.
-  - `start_background.vbs` → Konsol penceresi olmadan doğrudan sistem tepsisinde.
-  - `.exe` paketlemek için: `python build/build_desktop.py`
-- **Linux (Ubuntu / Debian / Arch vb.):**
-  - Otomatik kurulum + uygulama menüsü kısayolu: `./deploy/install-linux.sh --desktop`
-  - Çalıştırma: `./start.sh --desktop`
+- **Hazır derlemeler:** [GitHub Releases](https://github.com/yildizmurat/streamdropminer/releases) sayfasından indirin (Windows x64 `.zip`, Linux Masaüstü x64, Linux Ekransız x64/arm64, Android APK, Chrome `.zip`, Firefox `.xpi`).
+  - Windows'ta ZIP'i açıp `streamdropminer.exe` dosyasını çalıştırın (`_internal/` klasörüyle birlikte aynı klasörde tutun).
+- **Kaynak koddan (Masaüstü):**
+  ```bash
+  pip install -r requirements-desktop.txt
+  python main.py --desktop
+  ```
+- **Kaynak koddan (Raspberry Pi / Ekransız):**
+  ```bash
+  pip install -r requirements-core.txt
+  cp .env.example .env   # SDM_HOST=0.0.0.0, SDM_PORT=8765 ve SDM_WEB_PASSWORD ayarlayın
+  python main.py --headless
+  ```
+  İsterseniz `systemd` (`./deploy/install-linux.sh --headless --systemd`) veya Docker (`docker compose up -d --build`) ile kurun.
+- **Yerel `.exe` / Linux ikili dosyası derleme:**
+  ```bash
+  python build/build_desktop.py             # Masaüstü (PyQt6-WebEngine dahil)
+  python build/build_desktop.py --headless  # Hafif ekransız sürüm
+  ```
+- **Tarayıcı eklentisi derleme:** `python extension/build_extension.py`
 
----
+### Dokümantasyon ve Güvenlik
 
-## 2. Raspberry Pi / Ekransız Linux Sunucu (`.env` + Uzaktan Web Paneli)
-
-Ekransız cihazlarda ağır `PyQt6` paketleri kurulmaz (`requirements-core.txt` yeterlidir, ~60–90 MB RAM).
-
-### Yöntem A — Tek Komutla Kurulum (`systemd`)
-```bash
-chmod +x deploy/install-linux.sh
-./deploy/install-linux.sh --headless --systemd
-nano .env   # SDM_PORT ve mutlaka SDM_WEB_PASSWORD ayarlayın!
-sudo systemctl restart streamdropminer
-```
-
-### Yöntem B — Docker / Docker Compose (ARM64 & x86_64)
-```bash
-cp .env.example .env
-nano .env
-docker compose up -d --build
-```
-
-### `.env` Ayarları (Özet)
-Tüm seçenekler `.env.example` içindedir:
-- `SDM_HOST=0.0.0.0` (yerel ağdan/uzaktan erişim için) ve `SDM_PORT=8765` (istediğiniz port).
-- `SDM_WEB_PASSWORD=...` — `0.0.0.0` ile ağa açarken **mutlaka** belirleyin. Web panelinde şifreli giriş ekranı açılır; eklenti ve Android uygulaması `X-API-Key` ile bağlanır.
-- `SDM_HEADLESS=true`, `SDM_AUTO_START=true`.
-- İsterseniz platform token'larını `.env`'ye yazın (`SDM_TWITCH_TOKEN`, `SDM_KICK_TOKEN`, `SDM_CHZZK_NID_AUT`, `SDM_CHZZK_NID_SES`, `SDM_STEAM_LOGIN_SECURE`, `SDM_SOOP_COOKIES`, `SDM_YOUTUBE_COOKIES`) — **veya** hiç yazmadan tarayıcı eklentisi / Android uygulamasıyla tek tıkla Raspberry Pi'ye gönderin.
-
-> İnternet üzerinden ev dışından bağlanmak isterseniz port yönlendirmek yerine **Tailscale** veya **WireGuard** VPN kullanmanız önerilir.
-
----
-
-## 3. Tarayıcı Eklentisi (Chrome / Edge / Brave / Firefox)
-
-`extension/` klasöründedir. Paketleri üretmek için:
-
-```bash
-python extension/build_extension.py
-```
-
-- **Chrome / Edge / Brave:** `chrome://extensions` → **Geliştirici modu** → **Paketlenmemiş öğe yükle** → `extension/dist/chrome` klasörünü seçin (veya `extension/dist/streamdropminer-chrome.zip`).
-- **Firefox:** `about:debugging#/runtime/this-firefox` → **Geçici Eklenti Yükle** → `extension/dist/firefox/manifest.json` (veya imzalı/Developer Edition için `extension/dist/streamdropminer-firefox.xpi`).
-
-**Ne yapar?**
-- Açık olduğunuz sitedeki (Twitch, Kick, CHZZK, SOOP, Steam, YouTube) oturumu **tek tıkla** PC veya Raspberry Pi'deki `streamdropminer` sunucunuza aktarır.
-- Açık kanalı sunucuya "Bu Kanalı İzlet" diye sabitler.
-- Araç çubuğu rozetinde aktif izleme/hazır ödül sayısını gösterir.
-- Sunucusuz modda: Drops envanter sayfalarında ödülleri otomatik tıklar ve isteğe bağlı olarak yayın sekmelerini sessiz/160p tercihine alır.
-
----
-
-## 4. Android Kullanımı (3 Seçenek)
-
-1. **Yerel Android Uygulaması (`android/`):** Kotlin + Jetpack Compose (Material 3) ile yazılmıştır. Sunucu kontrolü, uygulama içi `WebView` ile 6 platforma giriş yapıp Raspberry Pi'ye tek tıkla aktarım ve `WorkManager` ile arka plan drop bildirimleri içerir. Ayrıntılar için `android/README.md` (Android Studio veya `.github/workflows/build-android.yml` ile APK derleme).
-2. **Anında PWA Kurulumu:** APK derlemeden Android Chrome'da `http://<IP>:8765` adresini açıp **Menü → Ana ekrana ekle** deyin.
-3. **PC/Pi Olmadan Doğrudan Telefonda (Termux):** `./deploy/install-termux.sh`
-
----
-
-## Güvenlik ve Uyarı
-
-- Oturum bilgileriniz hiçbir üçüncü taraf sunucuya gönderilmez; yalnızca yerel `data/sessions.dat` dosyasında saklanır (Windows'ta **DPAPI** ile şifreli).
-- Uygulama şifrenizi saklamaz ve 2FA, CAPTCHA veya Cloudflare gibi güvenlik kontrollerini otomatik aşmaya çalışmaz; giriş yaparken bu adımları normal tarayıcıda siz tamamlarsınız.
-- Twitch/Kick/CHZZK/SOOP/Steam/YouTube için resmi olmayan web/GQL uç noktaları kullanılır. Platformlar uç noktaları değiştirebilir veya otomatik istemcileri kısıtlayabilir — yalnızca kendi kişisel hesabınızda, sorumluluk size ait olmak üzere kullanın.
+- Çift dilli Wiki: [docs/wiki/Home.md](docs/wiki/Home.md) — [Kurulum](docs/wiki/Installation.md) · [Platformlar](docs/wiki/Platforms.md) · [Özellikler & Ayarlar](docs/wiki/Features-and-Configuration.md) · [Sorun Giderme](docs/wiki/Troubleshooting.md).
+- Oturum verileri yalnızca yerel `data/sessions.dat` dosyasında saklanır (Windows'ta **DPAPI** ile şifreli, Linux'ta `0600` izinli) ve üçüncü taraf sunuculara gönderilmez.
+- Resmi olmayan web/GQL uç noktaları kullanılır; yalnızca kendi kişisel hesabınızda, sorumluluk size ait olmak üzere kullanın.

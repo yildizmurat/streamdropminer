@@ -31,7 +31,24 @@ function detectContext(rawUrl) {
   try {
     u = new URL(rawUrl);
   } catch {
-    return null;
+    if (h.includes("vkvideo.ru")) {
+    const ch = parts[0] && !["app", "categories", "about"].includes(parts[0].toLowerCase()) ? parts[0] : null;
+    return { platform: "vkvideo", label: "VK Video Live", channel: ch };
+  }
+  if (h.includes("live.bilibili.com")) {
+    const ch = parts.find((p) => /^\d+$/.test(p)) || null;
+    return { platform: "bilibili", label: "Bilibili Live", channel: ch };
+  }
+  if (h.includes("douyu.com")) {
+    const ch = parts.find((p) => /^\d+$/.test(p)) || null;
+    return { platform: "douyu", label: "Douyu", channel: ch };
+  }
+  if (h.includes("facebook.com") || h.includes("fb.gg")) {
+    const skip = new Set(["gaming", "watch", "live", "video", "home", "login", "friends", "groups"]);
+    const ch = parts[0] && !skip.has(parts[0].toLowerCase()) ? parts[0] : (parts[1] || null);
+    return { platform: "facebook", label: "Facebook Gaming", channel: ch };
+  }
+  return null;
   }
   const h = u.hostname.toLowerCase();
   const parts = u.pathname.split("/").filter(Boolean);
@@ -67,6 +84,23 @@ function detectContext(rawUrl) {
       ch = parts.slice(0, parts[0] === "channel" ? 2 : 1).join("/");
     }
     return { platform: "youtube", label: "YouTube", channel: ch };
+  }
+  if (h.includes("vkvideo.ru")) {
+    const ch = parts[0] && !["app", "categories", "about"].includes(parts[0].toLowerCase()) ? parts[0] : null;
+    return { platform: "vkvideo", label: "VK Video Live", channel: ch };
+  }
+  if (h.includes("live.bilibili.com")) {
+    const ch = parts.find((p) => /^\d+$/.test(p)) || null;
+    return { platform: "bilibili", label: "Bilibili Live", channel: ch };
+  }
+  if (h.includes("douyu.com")) {
+    const ch = parts.find((p) => /^\d+$/.test(p)) || null;
+    return { platform: "douyu", label: "Douyu", channel: ch };
+  }
+  if (h.includes("facebook.com") || h.includes("fb.gg")) {
+    const skip = new Set(["gaming", "watch", "live", "video", "home", "login", "friends", "groups"]);
+    const ch = parts[0] && !skip.has(parts[0].toLowerCase()) ? parts[0] : (parts[1] || null);
+    return { platform: "facebook", label: "Facebook Gaming", channel: ch };
   }
   return null;
 }

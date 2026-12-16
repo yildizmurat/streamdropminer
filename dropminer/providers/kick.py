@@ -319,7 +319,7 @@ class KickProvider(PlatformProvider):
                     is_badge_or_emote=is_badge_emote,
                 )
             )
-        if not rewards:
+        if not rewards and status != CampaignStatus.UPCOMING:
             return None
 
         allowed_logins: list[str] = []

@@ -182,8 +182,11 @@
               <button class="pill active" data-val="all">Tümü</button>
             </div>
             <div class="pill-group" id="filterStatus">
-              <button class="pill active" data-val="active">Aktif</button>
-              <button class="pill" data-val="all">Hepsi</button>
+              <button class="pill active" data-val="all">Hepsi</button>
+              <button class="pill" data-val="active">Aktif</button>
+              <button class="pill" data-val="unlinked">Bağlantı Gerekli</button>
+              <button class="pill" data-val="upcoming">Yaklaşan</button>
+              <button class="pill" data-val="inactive">Pasif / Diğer</button>
               <button class="pill" data-val="finished">Tamamlanan</button>
               <button class="pill" data-val="expired">Süresi Dolan</button>
             </div>
@@ -215,8 +218,12 @@
                 <option value="twitch">Twitch</option>
                 <option value="chzzk">CHZZK</option>
                 <option value="soop">SOOP</option>
+                <option value="vkvideo">VK Video Live</option>
+                <option value="bilibili">Bilibili Live</option>
+                <option value="douyu">Douyu</option>
                 <option value="steam">Steam</option>
                 <option value="youtube">YouTube</option>
+                <option value="facebook">Facebook Gaming</option>
               </select>
               <input type="text" class="input q-target" id="queueTarget" placeholder="https://kick.com/kanal veya kanal adı..." required />
               <input type="number" class="input" id="queueMinutes" min="0" max="10080" value="120" title="Hedef dakika (0 = sınırsız)" />
@@ -356,8 +363,8 @@
             </div>
             <div class="card info-card">
               <h3>Genişletilebilir Platform Mimarisi</h3>
-              <p>Yerleşik platformlar: <strong>Twitch</strong>, <strong>Kick</strong>, <strong>CHZZK</strong> (tam kampanya + auto-claim), <strong>SOOP</strong> (canlı <code>[Drops]</code> keşfi), <strong>Steam Yayın</strong> ve <strong>YouTube Gaming</strong> (takip listesi).</p>
-              <p><strong>Not:</strong> Trovo (erişilemiyor/kapanmış), TikTok LIVE (sıkı imzalı mobil API) ve Discord Quests (self-bot ban riski) kararlılık ve hesap güvenliği için eklenmemiştir. İsterseniz <code>dropminer/providers/</code> altına kendi sağlayıcınızı ekleyebilirsiniz.</p>
+              <p>Yerleşik 10 platform: <strong>Twitch</strong>, <strong>Kick</strong>, <strong>CHZZK</strong> (tam kampanya + auto-claim), <strong>SOOP</strong> &amp; <strong>VK Video Live</strong> (canlı <code>[Drops]</code> keşfi), <strong>Bilibili Live</strong>, <strong>Douyu</strong>, <strong>Steam Yayın</strong>, <strong>YouTube Gaming</strong> ve <strong>Facebook Gaming</strong> (takip listesi).</p>
+              <p><strong>Not:</strong> Meta merkezi Facebook Gaming Drops API'sini kaldırdığı ve düz HTTP'ye <code>400</code> döndürdüğü için Facebook Gaming masaüstünde <code>PyQt6-WebEngine</code> ile izler. Trovo (DNS hatası), DLive (kapandı), OPENREC (yönleniyor), Rumble (Cloudflare), TikTok LIVE ve Discord Quests eklenmemiştir.</p>
             </div>
           </div>
         </section>
@@ -544,6 +551,23 @@
               <div class="field-col">
                 <label>SOOP Takip Kanalları (isteğe bağlı)</label>
                 <input type="text" class="input" id="cfgSoopChannels" placeholder="Virgülle SOOP kullanıcı adları" />
+              </div>
+              <div class="field-col">
+                <label>VK Video Live Takip Kanalları (isteğe bağlı)</label>
+                <input type="text" class="input" id="cfgVkvideoChannels" placeholder="Virgülle kanal slug veya live.vkvideo.ru/... URL" />
+              </div>
+              <div class="field-col">
+                <label>Bilibili Live Oda Takip Listesi (isteğe bağlı)</label>
+                <input type="text" class="input" id="cfgBilibiliRooms" placeholder="Oda ID veya URL (örn. 6, 7734200)" />
+              </div>
+              <div class="field-col">
+                <label>Douyu Oda Takip Listesi (isteğe bağlı)</label>
+                <input type="text" class="input" id="cfgDouyuRooms" placeholder="Oda ID veya URL (örn. 138243)" />
+              </div>
+              <div class="field-col">
+                <label>Facebook Gaming Sayfa Takip Listesi (masaüstü WebEngine)</label>
+                <input type="text" class="input" id="cfgFacebookChannels" placeholder="Sayfa adı veya fb.gg/... URL (örn. FacebookGaming)" />
+                <small>Meta merkezi Drops API'sini kapattığı ve düz HTTP'ye 400 döndürdüğü için masaüstü uygulamasında çalışır.</small>
               </div>
             </div>
 

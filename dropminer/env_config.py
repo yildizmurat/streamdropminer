@@ -142,6 +142,14 @@ def load_runtime_env(env_file: str | Path | None = None, *, load_file: bool = Tr
         cfg_over["soop_watch_channels"] = soop_ch
     if (yt_ch := _env_list("SDM_YOUTUBE_WATCH_CHANNELS")) is not None:
         cfg_over["youtube_watch_channels"] = yt_ch
+    if (vk_ch := _env_list("SDM_VKVIDEO_WATCH_CHANNELS")) is not None:
+        cfg_over["vkvideo_watch_channels"] = vk_ch
+    if (bili_r := _env_list("SDM_BILIBILI_WATCH_ROOMS")) is not None:
+        cfg_over["bilibili_watch_rooms"] = bili_r
+    if (dy_r := _env_list("SDM_DOUYU_WATCH_ROOMS")) is not None:
+        cfg_over["douyu_watch_rooms"] = dy_r
+    if (fb_ch := _env_list("SDM_FACEBOOK_WATCH_CHANNELS")) is not None:
+        cfg_over["facebook_watch_channels"] = fb_ch
 
     seeds: dict[str, dict[str, Any]] = {}
     if (tw := _env_str("SDM_TWITCH_TOKEN")):
@@ -187,6 +195,20 @@ def load_runtime_env(env_file: str | Path | None = None, *, load_file: bool = Tr
 
     if (yt_ck := _env_str("SDM_YOUTUBE_COOKIES")):
         seeds["youtube"] = {"cookie_header": yt_ck}
+    if (vk_ck := _env_str("SDM_VKVIDEO_COOKIES")):
+        seeds["vkvideo"] = {"cookie_header": vk_ck}
+    if (vk_tok := _env_str("SDM_VKVIDEO_TOKEN")):
+        seeds.setdefault("vkvideo", {})["token"] = vk_tok
+    if (bili_sd := _env_str("SDM_BILIBILI_SESSDATA")):
+        seeds["bilibili"] = {"sessdata": bili_sd}
+        if (bili_jct := _env_str("SDM_BILIBILI_BILI_JCT")):
+            seeds["bilibili"]["bili_jct"] = bili_jct
+    if (dy_ck := _env_str("SDM_DOUYU_COOKIES")):
+        seeds["douyu"] = {"cookie_header": dy_ck}
+    fb_cu = _env_str("SDM_FACEBOOK_C_USER")
+    fb_xs = _env_str("SDM_FACEBOOK_XS")
+    if fb_cu and fb_xs:
+        seeds["facebook"] = {"c_user": fb_cu, "xs": fb_xs}
 
     return RuntimeEnv(
         env_file=chosen,

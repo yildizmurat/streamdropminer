@@ -1,4 +1,4 @@
-const CACHE_NAME = "sdm-shell-v3";
+const CACHE_NAME = "sdm-shell-v4";
 const SHELL_ASSETS = ["/", "/static/styles.css", "/static/i18n.js", "/static/app.js", "/static/icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

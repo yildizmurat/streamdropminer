@@ -13,8 +13,12 @@ PLATFORM_DOMAINS: dict[str, tuple[str, ...]] = {
     "kick": ("kick.com",),
     "chzzk": ("naver.com", "chzzk.naver.com"),
     "soop": ("sooplive.com", "sooplive.co.kr"),
+    "vkvideo": ("live.vkvideo.ru", "vkvideo.ru"),
+    "bilibili": ("bilibili.com", "live.bilibili.com"),
+    "douyu": ("douyu.com",),
     "steam": ("steamcommunity.com",),
     "youtube": ("youtube.com",),
+    "facebook": ("facebook.com", "fb.gg"),
 }
 
 
@@ -131,6 +135,15 @@ def cookies_to_login_payload(platform: str, cookies: list[dict[str, Any]]) -> di
             "cookies": cookies,
             "cookie_header": cookie_header,
         }
+    if plat == "bilibili":
+        sess = by_name.get("SESSDATA", "")
+        if not sess:
+            raise AuthRequiredError("Bilibili 'SESSDATA' çerezi bulunamadı.")
+        return {"sessdata": sess, "bili_jct": by_name.get("bili_jct", ""), "cookies": cookies, "cookie_header": cookie_header}
+    if plat == "facebook":
+        if not (by_name.get("c_user") and by_name.get("xs")):
+            raise AuthRequiredError("Facebook için 'c_user' ve 'xs' çerezleri bulunamadı.")
+        return {"c_user": by_name["c_user"], "xs": by_name["xs"], "cookies": cookies, "cookie_header": cookie_header}
     return {"cookie_header": cookie_header, "cookies": cookies}
 
 

@@ -182,7 +182,7 @@ class DropCampaign(BaseModel):
     @property
     def is_finished(self) -> bool:
         if not self.rewards:
-            return True
+            return self.status != CampaignStatus.UPCOMING
         return all(r.is_claimed or r.required_minutes <= 0 for r in self.rewards)
 
     @property
@@ -353,8 +353,12 @@ class AppConfig(BaseModel):
             "kick": True,
             "chzzk": True,
             "soop": True,
+            "vkvideo": True,
+            "bilibili": True,
+            "douyu": True,
             "steam": True,
             "youtube": True,
+            "facebook": True,
         }
     )
     simultaneous_mining: bool = True
@@ -386,6 +390,10 @@ class AppConfig(BaseModel):
     steam_watch_ids: list[str] = Field(default_factory=list)
     soop_watch_channels: list[str] = Field(default_factory=list)
     youtube_watch_channels: list[str] = Field(default_factory=list)
+    vkvideo_watch_channels: list[str] = Field(default_factory=list)
+    bilibili_watch_rooms: list[str] = Field(default_factory=list)
+    douyu_watch_rooms: list[str] = Field(default_factory=list)
+    facebook_watch_channels: list[str] = Field(default_factory=list)
     reference_bitrate_mbps: float = Field(default=6.0, ge=1.0, le=25.0)
     proxy_url: str = ""
     discord_webhook_url: str = ""

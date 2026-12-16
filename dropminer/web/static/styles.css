@@ -831,6 +831,11 @@ textarea.input { resize: vertical; font-family: inherit; }
   margin-bottom: 14px;
 }
 
+.campaign-card.camp-unlinked { border-color: rgba(245, 158, 11, 0.5); }
+.campaign-card.camp-upcoming { opacity: 0.9; border-style: dashed; }
+.campaign-card.camp-expired { opacity: 0.62; }
+.nav-badge-info { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+
 @media (max-width: 1024px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .platform-grid, .two-col, .settings-grid, .mode-grid { grid-template-columns: 1fr; }

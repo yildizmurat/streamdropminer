@@ -14,8 +14,12 @@ const PLATFORM_COOKIES = {
   kick: { domains: ["kick.com"], label: "Kick" },
   chzzk: { domains: ["naver.com", "chzzk.naver.com"], label: "CHZZK" },
   soop: { domains: ["sooplive.com", "sooplive.co.kr"], label: "SOOP" },
+  vkvideo: { domains: ["live.vkvideo.ru", "vkvideo.ru"], label: "VK Video Live" },
+  bilibili: { domains: ["bilibili.com", "live.bilibili.com"], label: "Bilibili Live" },
+  douyu: { domains: ["douyu.com"], label: "Douyu" },
   steam: { domains: ["steamcommunity.com"], label: "Steam" },
   youtube: { domains: ["youtube.com"], label: "YouTube" },
+  facebook: { domains: ["facebook.com", "fb.gg"], label: "Facebook Gaming" },
 };
 
 async function getSettings() {
@@ -98,6 +102,18 @@ async function collectCookies(platform) {
       throw new Error("Steam oturumu bulunamadı. Önce steamcommunity.com'a giriş yapın.");
     }
     return { steam_login_secure: byName["steamLoginSecure"], sessionid: byName["sessionid"] || "", cookies };
+  }
+  if (platform === "bilibili") {
+    if (!byName["SESSDATA"]) {
+      throw new Error("Bilibili oturumu bulunamadı. Önce bilibili.com'a giriş yapın.");
+    }
+    return { sessdata: byName["SESSDATA"], bili_jct: byName["bili_jct"] || "", cookies, cookie_header: cookieHeader };
+  }
+  if (platform === "facebook") {
+    if (!byName["c_user"] || !byName["xs"]) {
+      throw new Error("Facebook oturumu bulunamadı (c_user/xs eksik). Önce facebook.com'a giriş yapın.");
+    }
+    return { c_user: byName["c_user"], xs: byName["xs"], cookies, cookie_header: cookieHeader };
   }
   if (!cookieHeader) {
     throw new Error(`${spec.label} çerezleri bulunamadı. Önce siteye giriş yapın.`);

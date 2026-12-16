@@ -243,10 +243,17 @@ jobs:
           cat > release_notes.md <<EOF
           ## streamdropminer ${TAG}
 
-          Twitch, Kick, CHZZK, SOOP, Steam Yayın ve YouTube Gaming için video indirmeden çalışan düşük kotalı çoklu platform drop madencisi.
+          Low-bandwidth, multi-platform stream drop miner for **10 platforms** (no video downloading) / **10 platform** için video indirmeden çalışan düşük kotalı drop madencisi.
 
-          ### İndirme Dosyaları
-          | Platform | Dosya | Açıklama |
+          ### Highlights / Yenilikler
+          - **10 Platforms:** Twitch, Kick, CHZZK, SOOP, VK Video Live, Bilibili Live, Douyu, Steam Broadcast, YouTube Gaming, Facebook Gaming (desktop WebEngine watchlist).
+          - **Subscription Reward Reminders:** Detects Twitch *Support a Streamer*, Kick sub/gift rules, and CHZZK non-time-based rewards; alerts via UI banner, tray, Discord, Telegram, and extension badge.
+          - **All Campaigns Visible:** Default filter shows active, **unlinked (link required)**, **upcoming**, **finished**, and **expired** campaigns with live counts.
+          - **Queue & Controls:** Target-minute watch queue, campaign channel modal (add single/all), tracked live channels table, Twitch `AvailableDrops` check & Channel Points auto-claim, higher-priority preemption, Kick drop scope (`streamers_first`/`streamers_only`/`general_only`), `cookies.txt` / JSON & optional `browser-cookie3` import, proxy, Telegram, OS autostart, `lock.file`, Dark/Light theme, 8 languages (`TR/EN/FR/DE/ES/RU/PL/PT`).
+          - **Bilingual Docs & Wiki:** Updated `README.md` (EN/TR), `docs/wiki/`, and `durum.md`.
+
+          ### Downloads / İndirme Dosyaları
+          | Platform | File / Dosya | Notes / Açıklama |
           | :--- | :--- | :--- |
           | **Windows (x64)** | \`streamdropminer-${TAG}-windows-x64.zip\` | Masaüstü uygulaması (\`streamdropminer.exe\`, sistem tepsisi + gömülü giriş penceresi) |
           | **Linux Masaüstü (x64)** | \`streamdropminer-${TAG}-linux-desktop-x64.tar.gz\` | Masaüstü uygulaması (\`streamdropminer\`, PyQt6-WebEngine dahil) |

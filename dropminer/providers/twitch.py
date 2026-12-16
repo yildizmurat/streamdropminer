@@ -550,11 +550,11 @@ class TwitchProvider(PlatformProvider):
                 )
             )
 
-        if not rewards:
+        if not rewards and status != CampaignStatus.UPCOMING:
             return None
 
         # Rozet/emote kampanyaları oyun hesabı bağlantısı gerektirmez
-        if all(r.is_badge_or_emote for r in rewards):
+        if rewards and all(r.is_badge_or_emote for r in rewards):
             is_linked = True
 
         game_name = str(game.get("displayName") or game.get("name") or "Bilinmeyen Oyun")
@@ -706,11 +706,19 @@ class TwitchProvider(PlatformProvider):
                 sub_map[parsed_rc.id] = parsed_rc
         self.last_sub_rewards = list(sub_map.values())
         available_list = current_user_camp.get("dropCampaigns") or []
-        available_map: dict[str, dict[str, Any]] = {
-            str(c["id"]): c
-            for c in available_list
-            if isinstance(c, dict) and c.get("id") and str(c.get("status") or "").upper() in ("ACTIVE", "UPCOMING")
-        }
+        available_map: dict[str, dict[str, Any]] = {}
+        expired_added = 0
+        for c in available_list:
+            if not isinstance(c, dict) or not c.get("id"):
+                continue
+            cid = str(c["id"])
+            st = str(c.get("status") or "").upper()
+            if st in ("ACTIVE", "UPCOMING"):
+                available_map[cid] = c
+            elif cid not in merged_raw and expired_added < 30 and c.get("game"):
+                # Süresi dolmuş/pasif kampanyaları da ek GQL yükü yaratmadan listeye dahil et
+                merged_raw[cid] = c
+                expired_added += 1
 
         channel_login_var = str(self.account.user_id or self.account.username or "")
         for batch_ids in _chunked(list(available_map.keys()), 20):
@@ -751,10 +759,36 @@ class TwitchProvider(PlatformProvider):
                 else:
                     merged_raw[cid] = combined
 
+        # Details sorgusu atlanan/boş dönen UPCOMING kampanyalar da kaybolmasın
+        for cid, raw_c in available_map.items():
+            if cid not in merged_raw and raw_c.get("game"):
+                merged_raw[cid] = raw_c
+
         now = datetime.now(timezone.utc)
         campaigns: list[DropCampaign] = []
         for raw in merged_raw.values():
             parsed = self._parse_campaign(raw, claimed_benefits, now)
+            if parsed is None and raw.get("game") and str(raw.get("status") or "").upper() == "EXPIRED":
+                g = raw.get("game") or {}
+                if isinstance(g, dict) and g.get("id"):
+                    gname = str(g.get("displayName") or g.get("name") or "Twitch")
+                    campaigns.append(
+                        DropCampaign(
+                            id=str(raw["id"]),
+                            platform=self.name,
+                            name=str(raw.get("name") or gname),
+                            game_name=gname,
+                            game_id=str(g["id"]),
+                            image_url=_clean_box_art(g.get("boxArtURL")),
+                            status=CampaignStatus.EXPIRED,
+                            starts_at=raw.get("startAt"),
+                            ends_at=raw.get("endAt"),
+                            is_account_linked=bool((raw.get("self") or {}).get("isAccountConnected", False)),
+                            account_link_url=raw.get("accountLinkURL") or None,
+                            rewards=[],
+                        )
+                    )
+                continue
             if parsed is not None:
                 campaigns.append(parsed)
 

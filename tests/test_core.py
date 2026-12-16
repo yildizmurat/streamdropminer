@@ -30,11 +30,15 @@ from dropminer.models import (
     SubRewardReminder,
 )
 from dropminer.providers.base import AuthRequiredError, looks_like_challenge
+from dropminer.providers.bilibili import BilibiliProvider
 from dropminer.providers.chzzk import ChzzkProvider
+from dropminer.providers.douyu import DouyuProvider
+from dropminer.providers.facebook import FacebookGamingProvider
 from dropminer.providers.kick import KickProvider
 from dropminer.providers.soop import SoopProvider
 from dropminer.providers.steam import SteamProvider
 from dropminer.providers.twitch import TwitchProvider
+from dropminer.providers.vkvideo import VkVideoProvider
 from dropminer.providers.youtube import YouTubeProvider, _normalize_handle
 from dropminer.storage import LocalStore
 from dropminer.web.auth import PanelAuth
@@ -765,6 +769,82 @@ class CoreTests(unittest.TestCase):
             self.assertFalse(re_env.config_overrides["remind_sub_rewards"])
             self.assertEqual(re_env.config_overrides["language"], "fr")
             self.assertEqual(re_env.config_overrides["theme"], "light")
+
+    def test_ten_platforms_and_inactive_campaigns(self) -> None:
+        bt = BandwidthTracker()
+        # Yeni 4 platform kayıtlı ve URL kuyruk ayrıştırması çalışmalı
+        self.assertEqual(parse_queue_target("https://live.vkvideo.ru/c1ymba")[:2], ("vkvideo", "c1ymba"))
+        self.assertEqual(parse_queue_target("https://live.bilibili.com/7734200")[:2], ("bilibili", "7734200"))
+        self.assertEqual(parse_queue_target("https://www.douyu.com/138243")[:2], ("douyu", "138243"))
+        self.assertEqual(parse_queue_target("https://fb.gg/FacebookGaming")[:2], ("facebook", "FacebookGaming"))
+
+        # VK Video Live stream ayrıştırma
+        vk = VkVideoProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        ch = vk._parse_stream(
+            "c1ymba",
+            {
+                "id": "st-1",
+                "isOnline": True,
+                "title": "Rust [DROPS]",
+                "count": {"viewers": 120},
+                "category": {"id": "cat-1", "title": "Rust"},
+                "user": {"id": 9, "displayName": "C1yMba", "avatarUrl": "https://img/a.png"},
+                "data": [{"playerUrls": [{"type": "live_playback_hls", "url": "https://cdn/live.m3u8"}]}],
+            },
+        )
+        self.assertIsNotNone(ch)
+        assert ch is not None
+        self.assertTrue(ch.drops_enabled)
+        self.assertEqual(ch.playback_url, "https://cdn/live.m3u8")
+
+        # Facebook Gaming cookie doğrulama
+        fb = FacebookGamingProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        acc = asyncio.run(fb.login_with_credentials({"c_user": "10001", "xs": "tok"}))
+        self.assertTrue(acc.authenticated)
+        self.assertEqual(acc.user_id, "10001")
+
+        # Douyu & Bilibili nesne kontrolü
+        dy = DouyuProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        self.assertFalse(dy.has_saved_credentials())
+        bl = BilibiliProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        self.assertFalse(bl.has_saved_credentials())
+
+        # Ödülsüz UPCOMING Twitch kampanyası korunmalı ve is_finished False olmalı
+        now = datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc)
+        tw = TwitchProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        up = tw._parse_campaign(
+            {
+                "id": "up-1",
+                "name": "Upcoming Event",
+                "status": "UPCOMING",
+                "startAt": (now + timedelta(days=2)).isoformat(),
+                "endAt": (now + timedelta(days=5)).isoformat(),
+                "self": {"isAccountConnected": False},
+                "accountLinkURL": "https://example.com/link",
+                "game": {"id": "99", "displayName": "FutureGame"},
+                "timeBasedDrops": [],
+            },
+            {},
+            now,
+        )
+        self.assertIsNotNone(up)
+        assert up is not None
+        self.assertEqual(up.status, CampaignStatus.UPCOMING)
+        self.assertFalse(up.is_finished)
+        self.assertFalse(up.is_account_linked)
+
+        # Sıralama: active+linked -> active+unlinked -> upcoming -> expired
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = MinerEngine(store=LocalStore(Path(tmp)))
+            self.assertEqual(len(engine._runtimes), 10)
+            engine._runtimes["twitch"].campaigns = [
+                _make_campaign("exp", "G", status=CampaignStatus.EXPIRED),
+                up,
+                _make_campaign("unlnk", "G", linked=False),
+                _make_campaign("act", "G", linked=True),
+            ]
+            ordered_ids = [c["id"] for c in engine.get_campaigns_list("twitch")]
+            self.assertEqual(ordered_ids, ["act", "unlnk", "up-1", "exp"])
 
 
 if __name__ == "__main__":

@@ -72,6 +72,30 @@ PLATFORM_SPECS: dict[str, dict[str, Any]] = {
         "domains": ("youtube.com",),
         "hint": "Google/YouTube hesabınızla giriş yapın (Google gömülü tarayıcıyı engellerse Chrome/Firefox eklentisini kullanın).",
     },
+    "vkvideo": {
+        "title": "VK Video Live ile Giriş Yap",
+        "url": "https://live.vkvideo.ru/",
+        "domains": ("live.vkvideo.ru", "vkvideo.ru"),
+        "hint": "VK Video Live hesabınızla giriş yapın; ardından 'Oturumu Şimdi Yakala'ya tıklayın.",
+    },
+    "bilibili": {
+        "title": "Bilibili ile Giriş Yap",
+        "url": "https://passport.bilibili.com/login",
+        "domains": ("bilibili.com", "live.bilibili.com"),
+        "hint": "Bilibili hesabınızla giriş yapın. SESSDATA çerezi otomatik alınır.",
+    },
+    "douyu": {
+        "title": "Douyu ile Giriş Yap",
+        "url": "https://www.douyu.com/",
+        "domains": ("douyu.com",),
+        "hint": "Douyu hesabınızla giriş yapın. acf_auth çerezi otomatik alınır.",
+    },
+    "facebook": {
+        "title": "Facebook Gaming ile Giriş Yap",
+        "url": "https://www.facebook.com/gaming/",
+        "domains": ("facebook.com", "fb.gg"),
+        "hint": "Facebook hesabınızla giriş yapın. c_user ve xs çerezleri otomatik yakalanır.",
+    },
 }
 
 
@@ -187,6 +211,14 @@ class LoginWindow(QMainWindow):
             QTimer.singleShot(1500, lambda: self._try_emit(manual=False))
         elif self.platform == "youtube" and name in ("SAPISID", "__Secure-3PAPISID") and value:
             QTimer.singleShot(1800, lambda: self._try_emit(manual=False))
+        elif self.platform == "bilibili" and name == "SESSDATA" and value:
+            QTimer.singleShot(1200, lambda: self._try_emit(manual=False))
+        elif self.platform == "douyu" and name == "acf_auth" and value:
+            QTimer.singleShot(1200, lambda: self._try_emit(manual=False))
+        elif self.platform == "facebook" and name in ("c_user", "xs"):
+            cm = self._cookie_map()
+            if cm.get("c_user") and cm.get("xs"):
+                QTimer.singleShot(1500, lambda: self._try_emit(manual=False))
 
     def _try_emit(self, *, manual: bool) -> None:
         if self._finished:
@@ -228,6 +260,22 @@ class LoginWindow(QMainWindow):
         elif self.platform == "youtube":
             if any(k in cmap for k in ("SAPISID", "SID", "__Secure-3PAPISID")) or (manual and clist):
                 self._finish_ok({"cookie_header": hdr, "cookies": clist})
+                return
+        elif self.platform == "vkvideo":
+            if (manual and clist):
+                self._finish_ok({"cookie_header": hdr, "cookies": clist})
+                return
+        elif self.platform == "bilibili":
+            if cmap.get("SESSDATA") or (manual and clist):
+                self._finish_ok({"sessdata": cmap.get("SESSDATA", ""), "bili_jct": cmap.get("bili_jct", ""), "cookie_header": hdr, "cookies": clist})
+                return
+        elif self.platform == "douyu":
+            if cmap.get("acf_auth") or cmap.get("acf_uid") or (manual and clist):
+                self._finish_ok({"cookie_header": hdr, "cookies": clist})
+                return
+        elif self.platform == "facebook":
+            if (cmap.get("c_user") and cmap.get("xs")) or (manual and clist):
+                self._finish_ok({"c_user": cmap.get("c_user", ""), "xs": cmap.get("xs", ""), "cookie_header": hdr, "cookies": clist})
                 return
 
         if manual:

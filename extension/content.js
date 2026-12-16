@@ -36,6 +36,12 @@
         return;
       }
     }
+    if (host.includes("facebook.com")) {
+      const p = location.pathname.toLowerCase();
+      if (!p.includes("/live") && !p.startsWith("/gaming")) {
+        return;
+      }
+    }
     try {
       if (host.includes("twitch.tv")) {
         localStorage.setItem("video-quality", JSON.stringify({ default: "160p30" }));

@@ -122,6 +122,9 @@ def main() -> int:
     parser.add_argument("--hide-player", action="store_true")
     parser.add_argument("--mini-player", action="store_true")
     parser.add_argument("--profile-dir", default="")
+    parser.add_argument("--cookie-origin", default="https://kick.com/")
+    parser.add_argument("--default-domain", default=".kick.com")
+    parser.add_argument("--window-title", default="streamdropminer — Tarayıcı Lite")
     args = parser.parse_args()
 
     cfg_path = Path(args.config_file)
@@ -165,6 +168,7 @@ def main() -> int:
     settings.setAttribute(QWebEngineSettings.WebAttribute.AutoLoadImages, not args.hide_player and args.mini_player)
 
     store = profile.cookieStore()
+    cookie_origin = QUrl(args.cookie_origin)
     for c in cookies:
         if not isinstance(c, dict) or not c.get("name"):
             continue
@@ -172,17 +176,17 @@ def main() -> int:
             QByteArray(str(c["name"]).encode("utf-8")),
             QByteArray(str(c.get("value") or "").encode("utf-8")),
         )
-        qc.setDomain(str(c.get("domain") or ".kick.com"))
+        qc.setDomain(str(c.get("domain") or args.default_domain))
         qc.setPath(str(c.get("path") or "/"))
         qc.setSecure(True)
-        store.setCookie(qc, QUrl("https://kick.com/"))
+        store.setCookie(qc, cookie_origin)
 
     page = QWebEnginePage(profile)
     if args.enforce_mute:
         page.setAudioMuted(True)
     view = QWebEngineView()
     view.setPage(page)
-    view.setWindowTitle("streamdropminer — Kick Lite")
+    view.setWindowTitle(args.window_title)
 
     if args.hide_player:
         view.resize(640, 360)

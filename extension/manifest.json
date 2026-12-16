@@ -40,7 +40,12 @@
     "https://*.sooplive.com/*",
     "https://*.sooplive.co.kr/*",
     "https://steamcommunity.com/*",
-    "https://*.youtube.com/*"
+    "https://*.youtube.com/*",
+    "https://*.vkvideo.ru/*",
+    "https://*.bilibili.com/*",
+    "https://*.douyu.com/*",
+    "https://*.facebook.com/*",
+    "https://*.fb.gg/*"
   ],
   "optional_host_permissions": [
     "http://*/*",
@@ -55,7 +60,11 @@
         "https://www.sooplive.com/*",
         "https://play.sooplive.com/*",
         "https://steamcommunity.com/broadcast/*",
-        "https://www.youtube.com/*"
+        "https://www.youtube.com/*",
+        "https://live.vkvideo.ru/*",
+        "https://live.bilibili.com/*",
+        "https://www.douyu.com/*",
+        "https://www.facebook.com/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"
