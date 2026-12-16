@@ -1,0 +1,17 @@
+{
+  "collapse-filter": false,
+  "search": "",
+  "showTags": true,
+  "showAttachments": false,
+  "hideUnresolved": false,
+  "showOrphans": true,
+  "collapse-color-groups": false,
+  "colorGroups": [
+    { "query": "tag:#moc", "color": { "a": 1, "rgb": 9520895 } },
+    { "query": "tag:#platform", "color": { "a": 1, "rgb": 5504024 } },
+    { "query": "tag:#mimari", "color": { "a": 1, "rgb": 3718648 } },
+    { "query": "tag:#kurulum", "color": { "a": 1, "rgb": 2278750 } },
+    { "query": "tag:#durum", "color": { "a": 1, "rgb": 16096779 } }
+  ],
+  "showArrow": true
+}
