@@ -1,0 +1,8 @@
+# Headless / Raspberry Pi / Linux sunucu / Termux için hafif çekirdek bağımlılıklar
+fastapi>=0.115.0
+uvicorn>=0.30.0
+httpx>=0.27.0
+websockets>=13.0
+pydantic>=2.7.0
+aiofiles>=24.0.0
+python-dotenv>=1.0.0

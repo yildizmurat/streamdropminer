@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamDropMiner — Düşük Kotalı Drop Madencisi</title>
+  <meta name="theme-color" content="#0b0e14" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="auth-overlay hidden" id="authOverlay">
+    <form class="auth-modal card" id="panelLoginForm">
+      <div class="brand" style="border-bottom:none;padding-bottom:4px;margin-bottom:4px;justify-content:center;">
+        <img src="/static/icon-192.png" alt="" width="40" height="40" style="border-radius:10px" />
+        <div>
+          <div class="brand-name">StreamDropMiner</div>
+          <div class="brand-sub">Uzaktan Erişim Koruması</div>
+        </div>
+      </div>
+      <p class="muted-text" style="text-align:center;margin-bottom:10px;">Devam etmek için <code>.env</code> dosyasında tanımlı panel şifresini girin.</p>
+      <input type="password" class="input" id="panelPasswordInput" placeholder="Panel şifresi" autocomplete="current-password" required />
+      <div class="error-inline hidden" id="panelLoginError"></div>
+      <button type="submit" class="btn btn-primary btn-lg" style="width:100%">Giriş Yap</button>
+    </form>
+  </div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="32" height="32">
+            <defs>
+              <linearGradient id="sdmGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#9146FF" />
+                <stop offset="100%" stop-color="#53FC18" />
+              </linearGradient>
+            </defs>
+            <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#sdmGrad)" />
+            <path d="M32 14 C44 29 48 36 48 41 A16 16 0 1 1 16 41 C16 36 20 29 32 14 Z" fill="#0B0E14" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">StreamDropMiner</div>
+          <div class="brand-sub">Düşük Kota • Çoklu Platform</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="sidebarNav">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">◈</span>
+          <span>Genel Bakış</span>
+        </button>
+        <button class="nav-item" data-tab="campaigns">
+          <span class="nav-icon">🎁</span>
+          <span>Kampanyalar</span>
+          <span class="nav-badge" id="navActiveCampaigns">0</span>
+        </button>
+        <button class="nav-item" data-tab="priority">
+          <span class="nav-icon">★</span>
+          <span>Öncelik & Oyunlar</span>
+        </button>
+        <button class="nav-item" data-tab="accounts">
+          <span class="nav-icon">🔑</span>
+          <span>Hesaplar</span>
+          <span class="nav-dots" id="navAccountDots"></span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙</span>
+          <span>Ayarlar</span>
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <span class="nav-icon">▤</span>
+          <span>Canlı Günlük</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="enc-pill" id="encryptionPill">Yerel Depo</div>
+        <div class="footer-note">v1.0 • Eklenti Mimarisi</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="pageTitle">Genel Bakış</h1>
+          <span class="ws-pill offline" id="wsStatus">
+            <span class="dot"></span>
+            <span id="wsStatusText">Bağlanıyor...</span>
+          </span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary hidden" id="btnPanelLogout" title="Panel oturumunu kilitle">Kilitle</button>
+          <button class="btn btn-secondary" id="btnRefreshAll">Yenile</button>
+          <button class="btn btn-primary" id="btnToggleAll">Tümünü Başlat</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <div class="warn-banner hidden" id="remoteWarnBanner">
+          <span><strong>Güvenlik Uyarısı:</strong> Sunucu yerel ağa açık (<code>0.0.0.0</code>) ancak <code>SDM_WEB_PASSWORD</code> belirlenmemiş. Uzaktan kullanıyorsanız <code>.env</code> dosyasına şifre ekleyin.</span>
+        </div>
+        <!-- GENEL BAKIŞ -->
+        <section class="tab-panel active" id="tab-dashboard">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Aktif İzleme</div>
+              <div class="kpi-value" id="kpiWatching">0 / 2</div>
+              <div class="kpi-sub" id="kpiWatchingSub">Beklemede</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Hazır / Alınan Ödül</div>
+              <div class="kpi-value" id="kpiRewards">0 / 0</div>
+              <div class="kpi-sub" id="kpiRewardsSub">Otomatik alım açık</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Kullanılan Kota</div>
+              <div class="kpi-value" id="kpiUsedBytes">0 KB</div>
+              <div class="kpi-sub" id="kpiRequestsSub">0 istek • 0 HEAD</div>
+            </div>
+            <div class="kpi-card kpi-highlight">
+              <div class="kpi-label">Tasarruf Edilen Kota</div>
+              <div class="kpi-value" id="kpiSavedBytes">0 MB</div>
+              <div class="kpi-sub" id="kpiSavedSub">Referans: 6 Mbps (~45 MB/dk)</div>
+            </div>
+          </div>
+
+          <div class="platform-grid" id="platformCards"></div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h2>Son Kazanılan Ödüller</h2>
+              </div>
+              <div class="list-stack" id="recentClaims">
+                <div class="empty-muted">Henüz ödül alınmadı.</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Son Aktivite</h2>
+                <button class="btn-link" data-jump="logs">Tümünü gör →</button>
+              </div>
+              <div class="mini-log" id="recentLogs">
+                <div class="empty-muted">Kayıt bekleniyor...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- KAMPANYALAR -->
+        <section class="tab-panel" id="tab-campaigns">
+          <div class="filter-bar card">
+            <div class="pill-group" id="filterPlatform">
+              <button class="pill active" data-val="all">Tümü</button>
+            </div>
+            <div class="pill-group" id="filterStatus">
+              <button class="pill active" data-val="active">Aktif</button>
+              <button class="pill" data-val="all">Hepsi</button>
+              <button class="pill" data-val="finished">Tamamlanan</button>
+              <button class="pill" data-val="expired">Süresi Dolan</button>
+            </div>
+            <label class="check-inline">
+              <input type="checkbox" id="filterLinkedOnly" />
+              <span>Sadece bağlı hesaplar</span>
+            </label>
+            <input type="search" class="input search-input" id="filterSearch" placeholder="Oyun veya kampanya ara..." />
+          </div>
+          <div class="campaign-grid" id="campaignGrid">
+            <div class="empty-muted">Kampanyalar yükleniyor...</div>
+          </div>
+        </section>
+
+        <!-- ÖNCELİK & OYUNLAR -->
+        <section class="tab-panel" id="tab-priority">
+          <div class="card">
+            <div class="card-head">
+              <h2>Kampanya Seçim Modu</h2>
+            </div>
+            <div class="mode-grid" id="priorityModeGrid">
+              <label class="mode-card">
+                <input type="radio" name="priority_mode" value="ending_soonest" />
+                <div>
+                  <strong>En Yakın Biten (Önerilen)</strong>
+                  <p>Önce öncelikli oyunları izler; bitince diğer aktif kampanyaları en erken bitenden başlayarak toplar.</p>
+                </div>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="priority_mode" value="lowest_availability" />
+                <div>
+                  <strong>En Sıkışık Süre</strong>
+                  <p>Kalan süresine göre en acil olan kampanyaya öncelik verir (TwitchDropsMiner algoritması).</p>
+                </div>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="priority_mode" value="priority_only" />
+                <div>
+                  <strong>Sadece Öncelikliler</strong>
+                  <p>Yalnızca aşağıdaki öncelik listenizdeki oyunları izler; diğer kampanyaları atlar.</p>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <datalist id="discoveredGamesList"></datalist>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h2>Öncelikli Oyunlar (Sıralı)</h2>
+              </div>
+              <form class="inline-form" id="formAddPriority">
+                <input type="text" class="input" id="inputAddPriority" list="discoveredGamesList" placeholder="Oyun adı yazın (örn. Rust)..." />
+                <button type="submit" class="btn btn-primary">Ekle</button>
+              </form>
+              <div class="prio-list" id="priorityList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Hariç Tutulan Oyunlar</h2>
+              </div>
+              <form class="inline-form" id="formAddExcluded">
+                <input type="text" class="input" id="inputAddExcluded" list="discoveredGamesList" placeholder="Atlanacak oyun adı..." />
+                <button type="submit" class="btn btn-secondary">Ekle</button>
+              </form>
+              <div class="chip-list" id="excludedList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- HESAPLAR -->
+        <section class="tab-panel" id="tab-accounts">
+          <div class="platform-grid" id="accountCards"></div>
+          <div class="two-col">
+            <div class="card info-card">
+              <h3>Güvenlik & Gizlilik</h3>
+              <p>Oturum token ve çerezleriniz yalnızca bu bilgisayarda <code>data/sessions.dat</code> dosyasında saklanır. Windows'ta <strong>DPAPI</strong> (kullanıcı hesabınıza bağlı sistem şifrelemesi) ile korunur.</p>
+              <p>Tarayıcı penceresiyle giriş yaptığınızda normal bir Chromium penceresi açılır; 2FA, CAPTCHA veya Cloudflare doğrulaması çıkarsa siz tamamlarsınız. Uygulama güvenlik kontrollerini aşmaya çalışmaz ve şifrenizi saklamaz.</p>
+            </div>
+            <div class="card info-card">
+              <h3>Genişletilebilir Platform Mimarisi</h3>
+              <p>Yerleşik platformlar: <strong>Twitch</strong>, <strong>Kick</strong>, <strong>CHZZK</strong> (tam kampanya + auto-claim), <strong>SOOP</strong> (canlı <code>[Drops]</code> keşfi), <strong>Steam Yayın</strong> ve <strong>YouTube Gaming</strong> (takip listesi).</p>
+              <p><strong>Not:</strong> Trovo (erişilemiyor/kapanmış), TikTok LIVE (sıkı imzalı mobil API) ve Discord Quests (self-bot ban riski) kararlılık ve hesap güvenliği için eklenmemiştir. İsterseniz <code>dropminer/providers/</code> altına kendi sağlayıcınızı ekleyebilirsiniz.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- AYARLAR -->
+        <section class="tab-panel" id="tab-settings">
+          <form id="settingsForm" class="settings-grid">
+            <div class="card">
+              <div class="card-head"><h2>Genel Madencilik</h2></div>
+              <label class="toggle-row">
+                <div>
+                  <strong>Eşzamanlı madencilik</strong>
+                  <span>Twitch ve Kick drop'larını aynı anda arka planda izle.</span>
+                </div>
+                <input type="checkbox" id="cfgSimultaneous" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Otomatik ödül al (Auto-Claim)</strong>
+                  <span>Süresi dolan drop'ları otomatik olarak talep et.</span>
+                </div>
+                <input type="checkbox" id="cfgAutoClaim" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Bağlı olmayan oyun hesaplarını atla</strong>
+                  <span>Oyun hesabınız Twitch/Kick'e bağlı değilse boşa süre harcama.</span>
+                </div>
+                <input type="checkbox" id="cfgSkipUnlinked" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Rozet ve emote kampanyalarını dahil et</strong>
+                  <span>Oyun içi eşya dışındaki sohbet rozeti/emote ödüllerini de topla.</span>
+                </div>
+                <input type="checkbox" id="cfgBadgesEmotes" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Açılışta otomatik başlat</strong>
+                  <span>Program açıldığında giriş yapılmış platformlarda madenciliği başlat.</span>
+                </div>
+                <input type="checkbox" id="cfgAutoStart" />
+              </label>
+              <div class="field-row">
+                <label>Kampanya yenileme aralığı (dk)</label>
+                <input type="number" class="input input-sm" id="cfgRefreshMin" min="3" max="120" />
+              </div>
+              <div class="field-row">
+                <label>İlerleme kontrol aralığı (sn)</label>
+                <input type="number" class="input input-sm" id="cfgProgressSec" min="30" max="300" />
+              </div>
+              <div class="field-row">
+                <label>Duraklamada kanal değiştirme (dk)</label>
+                <input type="number" class="input input-sm" id="cfgStallMin" min="3" max="60" />
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2>Kota & İzleme Modu</h2></div>
+              <div class="field-col">
+                <label>Twitch İzleme Modu</label>
+                <select class="input" id="cfgTwitchMode">
+                  <option value="hls_head">HLS HEAD — Önerilen (Sıfır video indirme)</option>
+                  <option value="hls_head_and_spade">HLS HEAD + Spade GQL (Çift sinyal)</option>
+                </select>
+                <small>TwitchDropsMiner yöntemi: en düşük kalite .m3u8 parça listesine yalnızca HTTP HEAD gönderir.</small>
+              </div>
+              <div class="field-row">
+                <label>Twitch yoklama aralığı (sn)</label>
+                <input type="number" class="input input-sm" id="cfgTwitchInterval" min="15" max="60" />
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="field-col">
+                <label>Kick İzleme Modu</label>
+                <select class="input" id="cfgKickMode">
+                  <option value="ws_hls">WebSocket + HLS — Ultra Düşük Kota (Sıfır video)</option>
+                  <option value="browser_lite">Gömülü Tarayıcı Lite — Yedek (PyQt6-WebEngine)</option>
+                </select>
+                <small>Kick WebSocket + HLS modu sadece birkaç KB/dk harcar. Kick ilerleme saymazsa Tarayıcı Lite'a geçin.</small>
+              </div>
+              <div class="field-col">
+                <label>Kick Tarayıcı Lite Medya Ayarı</label>
+                <select class="input" id="cfgKickBrowserMedia">
+                  <option value="block_segments">Video/ses parçalarını (.ts/.m4s/.mp4) engelle</option>
+                  <option value="allow_lowest">En düşük kalite (160p) sessiz oynat</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label>Kick heartbeat aralığı (sn)</label>
+                <input type="number" class="input input-sm" id="cfgKickInterval" min="15" max="90" />
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="field-col">
+                <label>Kota tasarruf referans bit hızı (Mbps)</label>
+                <select class="input" id="cfgRefBitrate">
+                  <option value="3">720p (~3 Mbps / ~22.5 MB/dk)</option>
+                  <option value="6">1080p60 (~6 Mbps / ~45 MB/dk)</option>
+                  <option value="8">1080p60 Yüksek (~8 Mbps / ~60 MB/dk)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2>Aktif Platformlar & Takip Listeleri</h2></div>
+              <div class="chip-list" id="cfgEnabledPlatforms" style="margin-bottom:14px;"></div>
+              <div class="field-col">
+                <label>Steam Etkinlik Yayın Takip Listesi (SteamID64)</label>
+                <textarea class="input" id="cfgSteamIds" rows="2" placeholder="Her satıra veya virgülle bir SteamID64 (örn. 76561198...)"></textarea>
+                <small>Next Fest, Steam Ödülleri veya The Game Awards yayın sayfalarının SteamID64'ü.</small>
+              </div>
+              <div class="field-col">
+                <label>YouTube Espor Kanal Takip Listesi</label>
+                <textarea class="input" id="cfgYoutubeChannels" rows="2" placeholder="@valorantesports, @BrawlStarsEsports"></textarea>
+                <div class="chip-list" style="margin-top:4px;">
+                  <button type="button" class="btn btn-secondary btn-sm" data-yt-preset="@valorantesports">+ VALORANT</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-yt-preset="@lolesports">+ LoL Esports</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-yt-preset="@BrawlStarsEsports">+ Brawl Stars</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-yt-preset="@PUBGEsports">+ PUBG Esports</button>
+                </div>
+              </div>
+              <div class="field-col">
+                <label>SOOP Takip Kanalları (isteğe bağlı)</label>
+                <input type="text" class="input" id="cfgSoopChannels" placeholder="Virgülle SOOP kullanıcı adları" />
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2>Bildirimler</h2></div>
+              <label class="toggle-row">
+                <div>
+                  <strong>Masaüstü bildirimleri</strong>
+                  <span>Ödül alındığında sistem tepsisinden bildirim göster.</span>
+                </div>
+                <input type="checkbox" id="cfgDesktopNotif" />
+              </label>
+              <div class="field-col">
+                <label>Discord Webhook URL (isteğe bağlı)</label>
+                <div class="inline-form">
+                  <input type="url" class="input" id="cfgDiscordWebhook" placeholder="https://discord.com/api/webhooks/..." />
+                  <button type="button" class="btn btn-secondary" id="btnTestWebhook">Test</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h2>İstatistikler & Kayıt</h2></div>
+              <p class="muted-text">Toplam kullanılan bayt ve tasarruf tahminlerini sıfırlayabilirsiniz.</p>
+              <button type="button" class="btn btn-danger-outline" id="btnResetStats">Kota İstatistiklerini Sıfırla</button>
+              <div class="save-bar">
+                <button type="submit" class="btn btn-primary btn-lg">Ayarları Kaydet</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- CANLI GÜNLÜK -->
+        <section class="tab-panel" id="tab-logs">
+          <div class="filter-bar card">
+            <select class="input input-sm" id="logFilterPlatform">
+              <option value="all">Tüm Platformlar</option>
+              <option value="twitch">Twitch</option>
+              <option value="kick">Kick</option>
+              <option value="system">Sistem</option>
+            </select>
+            <select class="input input-sm" id="logFilterLevel">
+              <option value="all">Tüm Seviyeler</option>
+              <option value="INFO">INFO</option>
+              <option value="WARNING">WARNING</option>
+              <option value="ERROR">ERROR</option>
+            </select>
+            <input type="search" class="input search-input" id="logSearch" placeholder="Günlükte ara..." />
+            <label class="check-inline">
+              <input type="checkbox" id="logAutoScroll" checked />
+              <span>Otomatik kaydır</span>
+            </label>
+            <button class="btn btn-secondary" id="btnClearLogs">Temizle</button>
+          </div>
+          <div class="log-terminal card" id="logTerminal"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

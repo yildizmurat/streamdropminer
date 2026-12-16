@@ -1,0 +1,64 @@
+{
+  "manifest_version": 3,
+  "name": "StreamDropMiner Companion",
+  "version": "1.0.0",
+  "description": "Twitch, Kick, CHZZK, SOOP, Steam ve YouTube oturumlarını tek tıkla StreamDropMiner sunucunuza (PC / Raspberry Pi) aktarın, drop durumunu izleyin ve tarayıcıda ödülleri otomatik alın.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "StreamDropMiner",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "permissions": [
+    "cookies",
+    "storage",
+    "tabs",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*.twitch.tv/*",
+    "https://*.kick.com/*",
+    "https://*.naver.com/*",
+    "https://*.sooplive.com/*",
+    "https://*.sooplive.co.kr/*",
+    "https://steamcommunity.com/*",
+    "https://*.youtube.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.twitch.tv/*",
+        "https://kick.com/*",
+        "https://chzzk.naver.com/*",
+        "https://www.sooplive.com/*",
+        "https://play.sooplive.com/*",
+        "https://steamcommunity.com/broadcast/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

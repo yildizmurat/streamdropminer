@@ -1,0 +1,17 @@
+services:
+  streamdropminer:
+    build: .
+    container_name: streamdropminer
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - SDM_HOST=0.0.0.0
+      - SDM_PORT=${SDM_PORT:-8765}
+      - SDM_HEADLESS=true
+      - SDM_DATA_DIR=/app/data
+    ports:
+      - "${SDM_PORT:-8765}:${SDM_PORT:-8765}"
+    volumes:
+      - ./data:/app/data

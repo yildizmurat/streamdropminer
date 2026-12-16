@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    def load_dotenv(*_args: Any, **_kwargs: Any) -> bool:
+        return False
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on", "evet")
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
+
+
+def _env_str(name: str, default: str = "") -> str:
+    raw = os.getenv(name)
+    return raw.strip() if raw is not None else default
+
+
+def _env_list(name: str) -> list[str] | None:
+    raw = os.getenv(name)
+    if raw is None:
+        return None
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+@dataclass
+class RuntimeEnv:
+    env_file: Path | None = None
+    host: str = "127.0.0.1"
+    port: int = 8765
+    data_dir: Path | None = None
+    web_password: str = ""
+    session_secret: str = ""
+    headless: bool = False
+    desktop: bool = False
+    no_browser: bool = False
+    no_tray: bool = False
+    auto_start: bool | None = None
+    override_sessions: bool = False
+    config_overrides: dict[str, Any] = field(default_factory=dict)
+    session_seeds: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def is_remote_exposed(self) -> bool:
+        return self.host not in ("127.0.0.1", "localhost", "::1")
+
+
+def load_runtime_env(env_file: str | Path | None = None, *, load_file: bool = True) -> RuntimeEnv:
+    chosen: Path | None = None
+    if load_file:
+        if env_file:
+            chosen = Path(env_file)
+        else:
+            from_var = os.getenv("SDM_ENV_FILE")
+            if from_var:
+                chosen = Path(from_var)
+            else:
+                default_path = PROJECT_ROOT / ".env"
+                if default_path.exists():
+                    chosen = default_path
+        if chosen is not None and chosen.exists():
+            load_dotenv(dotenv_path=chosen, override=False)
+
+    data_dir_raw = _env_str("SDM_DATA_DIR")
+    data_dir = Path(data_dir_raw).expanduser().resolve() if data_dir_raw else None
+
+    auto_start: bool | None = None
+    if os.getenv("SDM_AUTO_START") is not None and os.getenv("SDM_AUTO_START", "").strip():
+        auto_start = _env_bool("SDM_AUTO_START", False)
+
+    cfg_over: dict[str, Any] = {}
+    if auto_start is not None:
+        cfg_over["auto_start_mining"] = auto_start
+    if (pm := _env_str("SDM_PRIORITY_MODE")):
+        cfg_over["priority_mode"] = pm
+    if (pg := _env_list("SDM_PRIORITY_GAMES")) is not None:
+        cfg_over["priority_games"] = pg
+    if (eg := _env_list("SDM_EXCLUDED_GAMES")) is not None:
+        cfg_over["excluded_games"] = eg
+    if (wh := _env_str("SDM_DISCORD_WEBHOOK")):
+        cfg_over["discord_webhook_url"] = wh
+    if os.getenv("SDM_SIMULTANEOUS_MINING", "").strip():
+        cfg_over["simultaneous_mining"] = _env_bool("SDM_SIMULTANEOUS_MINING", True)
+    if os.getenv("SDM_AUTO_CLAIM", "").strip():
+        cfg_over["auto_claim"] = _env_bool("SDM_AUTO_CLAIM", True)
+    if (s_ids := _env_list("SDM_STEAM_WATCH_IDS")) is not None:
+        cfg_over["steam_watch_ids"] = s_ids
+    if (soop_ch := _env_list("SDM_SOOP_WATCH_CHANNELS")) is not None:
+        cfg_over["soop_watch_channels"] = soop_ch
+    if (yt_ch := _env_list("SDM_YOUTUBE_WATCH_CHANNELS")) is not None:
+        cfg_over["youtube_watch_channels"] = yt_ch
+
+    seeds: dict[str, dict[str, Any]] = {}
+    if (tw := _env_str("SDM_TWITCH_TOKEN")):
+        seeds["twitch"] = {"access_token": tw}
+
+    kick_tok = _env_str("SDM_KICK_TOKEN")
+    kick_ck = _env_str("SDM_KICK_COOKIES")
+    if kick_tok or kick_ck:
+        seeds["kick"] = {}
+        if kick_tok:
+            seeds["kick"]["session_token"] = kick_tok
+        if kick_ck:
+            seeds["kick"]["cookie_header"] = kick_ck
+
+    nid_aut = _env_str("SDM_CHZZK_NID_AUT")
+    nid_ses = _env_str("SDM_CHZZK_NID_SES")
+    if nid_aut and nid_ses:
+        seeds["chzzk"] = {
+            "nid_aut": nid_aut,
+            "nid_ses": nid_ses,
+            "cookie_header": f"NID_AUT={nid_aut}; NID_SES={nid_ses}",
+        }
+
+    st_sec = _env_str("SDM_STEAM_LOGIN_SECURE")
+    st_sid = _env_str("SDM_STEAM_SESSIONID")
+    st_ck = _env_str("SDM_STEAM_COOKIES")
+    if st_sec or st_ck:
+        seeds["steam"] = {}
+        if st_sec:
+            seeds["steam"]["steam_login_secure"] = st_sec
+        if st_sid:
+            seeds["steam"]["sessionid"] = st_sid
+        if st_ck:
+            seeds["steam"]["cookie_header"] = st_ck
+        elif st_sec:
+            parts = [f"steamLoginSecure={st_sec}"]
+            if st_sid:
+                parts.append(f"sessionid={st_sid}")
+            seeds["steam"]["cookie_header"] = "; ".join(parts)
+
+    if (soop_ck := _env_str("SDM_SOOP_COOKIES")):
+        seeds["soop"] = {"cookie_header": soop_ck}
+
+    if (yt_ck := _env_str("SDM_YOUTUBE_COOKIES")):
+        seeds["youtube"] = {"cookie_header": yt_ck}
+
+    return RuntimeEnv(
+        env_file=chosen,
+        host=_env_str("SDM_HOST", "127.0.0.1"),
+        port=_env_int("SDM_PORT", 8765),
+        data_dir=data_dir,
+        web_password=_env_str("SDM_WEB_PASSWORD"),
+        session_secret=_env_str("SDM_SESSION_SECRET"),
+        headless=_env_bool("SDM_HEADLESS", False),
+        desktop=_env_bool("SDM_DESKTOP", False),
+        no_browser=_env_bool("SDM_NO_BROWSER", False),
+        no_tray=_env_bool("SDM_NO_TRAY", False),
+        auto_start=auto_start,
+        override_sessions=_env_bool("SDM_ENV_OVERRIDE_SESSIONS", False),
+        config_overrides=cfg_over,
+        session_seeds=seeds,
+    )

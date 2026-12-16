@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>StreamDropMiner</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="head">
+    <div class="brand">
+      <img src="icons/icon32.png" alt="" width="24" height="24" />
+      <span>StreamDropMiner</span>
+    </div>
+    <div class="head-actions">
+      <span class="dot offline" id="connDot" title="Bağlantı durumu"></span>
+      <button class="icon-btn" id="btnOpenPanel" title="Tam Paneli Aç">↗</button>
+      <button class="icon-btn" id="btnOptions" title="Ayarlar">⚙</button>
+    </div>
+  </header>
+
+  <section class="card hidden" id="tabContextCard">
+    <div class="row-between">
+      <strong id="ctxTitle">Algılanan Site</strong>
+      <span class="badge" id="ctxBadge">-</span>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btnSyncCurrent">Oturumu Sunucuya Aktar</button>
+      <button class="btn btn-secondary hidden" id="btnPinCurrent">Bu Kanalı İzlet</button>
+    </div>
+  </section>
+
+  <section class="card" id="statusCard">
+    <div class="muted" id="statusMsg">Sunucuya bağlanılıyor...</div>
+    <div class="stats-row hidden" id="statsRow">
+      <div><small>Kullanılan</small><strong id="stUsed">0 KB</strong></div>
+      <div><small>Tasarruf</small><strong id="stSaved">0 MB</strong></div>
+      <div><small>Aktif</small><strong id="stWatching">0</strong></div>
+    </div>
+    <div class="watching-list" id="watchingList"></div>
+    <div class="btn-row" id="minerControls" style="margin-top:8px;">
+      <button class="btn btn-primary" id="btnToggleAll" disabled>Başlat</button>
+      <button class="btn btn-secondary" id="btnRefresh" disabled>Yenile</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <label class="toggle">
+      <span>Drops sayfasında otomatik ödül al</span>
+      <input type="checkbox" id="chkAutoClaim" />
+    </label>
+    <label class="toggle">
+      <span>Yayın sekmelerini sessiz / 160p aç</span>
+      <input type="checkbox" id="chkLowQuality" />
+    </label>
+  </section>
+
+  <div class="msg-bar hidden" id="feedbackBar"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
