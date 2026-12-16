@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=StreamDropMiner
+Name=streamdropminer
 Comment=Twitch, Kick, CHZZK, SOOP, Steam ve YouTube icin dusuk kotali drop madencisi
 Exec=@APP_DIR@/start.sh --desktop
 Icon=@APP_DIR@/assets/icon.png

@@ -265,7 +265,7 @@ class CoreTests(unittest.TestCase):
 
                 r_index = client.get("/")
                 self.assertEqual(r_index.status_code, 200)
-                self.assertIn("StreamDropMiner", r_index.text)
+                self.assertIn("streamdropminer", r_index.text)
 
                 r_manifest = client.get("/manifest.webmanifest")
                 self.assertEqual(r_manifest.status_code, 200)

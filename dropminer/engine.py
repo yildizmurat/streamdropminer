@@ -297,7 +297,7 @@ class MinerEngine:
             return
         self._started = True
         self._loop = asyncio.get_running_loop()
-        self.log("INFO", "system", "StreamDropMiner başlatılıyor...")
+        self.log("INFO", "system", "streamdropminer başlatılıyor...")
 
         async def _init_one(rt: _PlatformRuntime) -> None:
             prov = rt.provider

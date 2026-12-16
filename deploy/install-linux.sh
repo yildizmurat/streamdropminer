@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# StreamDropMiner — Linux & Raspberry Pi OS (ARM64/ARMv7/x86_64) kurulum betiği
+# streamdropminer — Linux & Raspberry Pi OS (ARM64/ARMv7/x86_64) kurulum betiği
 # Kullanım:
 #   ./deploy/install-linux.sh --headless --systemd   (Raspberry Pi / sunucu)
 #   ./deploy/install-linux.sh --desktop              (Ubuntu / Linux masaüstü)
@@ -19,7 +19,7 @@ done
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$APP_DIR"
 
-echo "=== StreamDropMiner Kurulumu (mod: $MODE, dizin: $APP_DIR) ==="
+echo "=== streamdropminer Kurulumu (mod: $MODE, dizin: $APP_DIR) ==="
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "python3 bulunamadi. Ornek: sudo apt update && sudo apt install -y python3 python3-venv python3-pip"

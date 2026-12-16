@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "StreamDropMiner Companion",
+  "name": "streamdropminer Companion",
   "version": "1.0.0",
-  "description": "Twitch, Kick, CHZZK, SOOP, Steam ve YouTube oturumlarını tek tıkla StreamDropMiner sunucunuza (PC / Raspberry Pi) aktarın, drop durumunu izleyin ve tarayıcıda ödülleri otomatik alın.",
+  "description": "Twitch, Kick, CHZZK, SOOP, Steam ve YouTube oturumlarını tek tıkla streamdropminer sunucunuza (PC / Raspberry Pi) aktarın, drop durumunu izleyin ve tarayıcıda ödülleri otomatik alın.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -10,7 +10,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "StreamDropMiner",
+    "default_title": "streamdropminer",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

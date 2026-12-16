@@ -1,6 +1,6 @@
 {
-  "name": "StreamDropMiner",
-  "short_name": "DropMiner",
+  "name": "streamdropminer",
+  "short_name": "streamdropminer",
   "description": "Twitch, Kick, CHZZK, SOOP, Steam ve YouTube için düşük kotalı drop madencisi",
   "start_url": "/",
   "display": "standalone",

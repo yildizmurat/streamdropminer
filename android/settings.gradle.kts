@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "StreamDropMiner"
+rootProject.name = "streamdropminer"
 include(":app")

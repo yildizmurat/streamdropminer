@@ -2,7 +2,7 @@
 # Android Termux uzerinde dogrudan Python madencisini (PC/Raspberry Pi olmadan) calistirir.
 set -euo pipefail
 
-echo "=== StreamDropMiner — Termux Kurulumu ==="
+echo "=== streamdropminer — Termux Kurulumu ==="
 pkg update -y
 pkg install -y python git
 
@@ -22,4 +22,4 @@ echo ""
 echo "Kurulum tamamlandi! Arka planda uykuya gecmemesi icin:"
 echo "  termux-wake-lock"
 echo "  cd $APP_DIR && python main.py --headless"
-echo "Tarayicinizda veya StreamDropMiner Android uygulamasinda http://127.0.0.1:8765 adresini acin."
+echo "Tarayicinizda veya streamdropminer Android uygulamasinda http://127.0.0.1:8765 adresini acin."

@@ -1,0 +1,271 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release etiketi (örn. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --no-cache-dir -r requirements-core.txt
+      - run: python -m compileall -q dropminer main.py tests assets build extension
+      - run: python -m unittest discover -s tests -v
+
+  build-windows:
+    name: Build Windows x64
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements-desktop.txt pyinstaller
+      - name: Build desktop executable
+        run: python build/build_desktop.py
+      - name: Smoke test Windows executable (headless)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\dist\streamdropminer\streamdropminer.exe" -ArgumentList "--headless","--port","18769" -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              if ($p.HasExited) { throw "Windows exe exited early with code $($p.ExitCode)" }
+              try {
+                $r = Invoke-RestMethod -Uri "http://127.0.0.1:18769/api/health" -TimeoutSec 2
+                if ($r.ok -eq $true -and $r.app -eq "streamdropminer") { $ok = $true; break }
+              } catch {}
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $ok) { throw "Windows exe health check failed" }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+            Remove-Item -Recurse -Force ".\dist\streamdropminer\data" -ErrorAction SilentlyContinue
+          }
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.tag || github.ref_name }}"
+          New-Item -ItemType Directory -Force -Path release_assets | Out-Null
+          tar.exe -a -cf "release_assets\streamdropminer-$tag-windows-x64.zip" -C dist streamdropminer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release_assets/*.zip
+
+  build-linux-desktop:
+    name: Build Linux Desktop x64
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system libs for PyInstaller / Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils libxcb-cursor0 libegl1 libxkbcommon0 libopengl0 libnss3
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements-desktop.txt pyinstaller
+      - name: Build desktop binary
+        run: python build/build_desktop.py
+      - name: Smoke test Linux desktop binary (headless)
+        run: |
+          ./dist/streamdropminer/streamdropminer --headless --port 18769 &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:18769/api/health | grep -q '"streamdropminer"'; then
+              echo "Linux desktop smoke test OK"
+              kill $PID 2>/dev/null || true
+              wait $PID 2>/dev/null || true
+              rm -rf ./dist/streamdropminer/data
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "Linux desktop smoke test failed"
+          exit 1
+      - name: Package tar.gz
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p release_assets
+          tar -czf "release_assets/streamdropminer-${TAG}-linux-desktop-x64.tar.gz" -C dist streamdropminer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-desktop-x64
+          path: release_assets/*.tar.gz
+
+  build-linux-headless:
+    name: Build Linux Headless (${{ matrix.arch }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install binutils & Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements-core.txt pyinstaller
+      - name: Build headless binary
+        run: python build/build_desktop.py --headless
+      - name: Smoke test headless binary
+        run: |
+          ./dist/streamdropminer/streamdropminer --headless --port 18769 &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:18769/api/health | grep -q '"streamdropminer"'; then
+              echo "Headless ${{ matrix.arch }} smoke test OK"
+              kill $PID 2>/dev/null || true
+              wait $PID 2>/dev/null || true
+              rm -rf ./dist/streamdropminer/data
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "Headless smoke test failed"
+          exit 1
+      - name: Package tar.gz
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p release_assets
+          tar -czf "release_assets/streamdropminer-${TAG}-linux-headless-${{ matrix.arch }}.tar.gz" -C dist streamdropminer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-headless-${{ matrix.arch }}
+          path: release_assets/*.tar.gz
+
+  build-android:
+    name: Build Android APK
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Build Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+      - name: Prepare APK
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p release_assets
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release_assets/streamdropminer-${TAG}-android-debug.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: release_assets/*.apk
+
+  build-extension:
+    name: Build Browser Extensions
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python extension/build_extension.py
+      - run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p release_assets
+          cp extension/dist/streamdropminer-chrome.zip "release_assets/streamdropminer-${TAG}-chrome-extension.zip"
+          cp extension/dist/streamdropminer-firefox.xpi "release_assets/streamdropminer-${TAG}-firefox-extension.xpi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-extensions
+          path: release_assets/*
+
+  publish:
+    name: Publish GitHub Release
+    needs:
+      - build-windows
+      - build-linux-desktop
+      - build-linux-headless
+      - build-android
+      - build-extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: artifacts
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+      - name: Create Release Notes
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          cat > release_notes.md <<EOF
+          ## streamdropminer ${TAG}
+
+          Twitch, Kick, CHZZK, SOOP, Steam Yayın ve YouTube Gaming için video indirmeden çalışan düşük kotalı çoklu platform drop madencisi.
+
+          ### İndirme Dosyaları
+          | Platform | Dosya | Açıklama |
+          | :--- | :--- | :--- |
+          | **Windows (x64)** | \`streamdropminer-${TAG}-windows-x64.zip\` | Masaüstü uygulaması (\`streamdropminer.exe\`, sistem tepsisi + gömülü giriş penceresi) |
+          | **Linux Masaüstü (x64)** | \`streamdropminer-${TAG}-linux-desktop-x64.tar.gz\` | Masaüstü uygulaması (\`streamdropminer\`, PyQt6-WebEngine dahil) |
+          | **Linux Ekransız (x64)** | \`streamdropminer-${TAG}-linux-headless-x64.tar.gz\` | Hafif sunucu/VPS ikili dosyası (\`--headless\`, \`.env\` destekli) |
+          | **Raspberry Pi / ARM64** | \`streamdropminer-${TAG}-linux-headless-arm64.tar.gz\` | Raspberry Pi 4/5 (64-bit OS) için hafif ekransız ikili dosya |
+          | **Android** | \`streamdropminer-${TAG}-android-debug.apk\` | Kotlin + Jetpack Compose eşlikçi uygulama *(doğrudan kurulabilir debug imzalı APK)* |
+          | **Chrome / Edge / Brave** | \`streamdropminer-${TAG}-chrome-extension.zip\` | Tarayıcı eklentisi (açıp \`chrome://extensions\` → *Paketlenmemiş öğe yükle*) |
+          | **Firefox** | \`streamdropminer-${TAG}-firefox-extension.xpi\` | Firefox eklentisi (\`about:debugging\` → *Geçici Eklenti Yükle*) |
+
+          ### Hızlı Başlangıç
+          - **Windows:** ZIP'i açıp \`streamdropminer.exe\` dosyasını çalıştırın.
+          - **Linux / Raspberry Pi:** \`tar -xzf ...\` ile açın, \`.env.example\` dosyasını \`.env\` olarak kopyalayıp \`SDM_HOST=0.0.0.0\`, \`SDM_PORT=8765\` ve \`SDM_WEB_PASSWORD\` ayarlayın, ardından \`./streamdropminer --headless\` çalıştırın.
+          - **Doğrulama:** Dosya bütünlüğünü \`SHA256SUMS.txt\` ile kontrol edebilirsiniz.
+          EOF
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: "streamdropminer ${{ github.event.inputs.tag || github.ref_name }}"
+          body_path: release_notes.md
+          files: artifacts/*
+          draft: false
+          prerelease: false

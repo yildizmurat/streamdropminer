@@ -59,7 +59,7 @@ def run_tray(
 
     icon = _build_tray_icon()
     tray = QSystemTrayIcon(icon, app)
-    tray.setToolTip("StreamDropMiner — Hazır")
+    tray.setToolTip("streamdropminer — Hazır")
 
     menu = QMenu()
     open_act = QAction("Paneli Aç (Tarayıcı)", menu)
@@ -104,5 +104,5 @@ def run_tray(
     timer.start(4000)
 
     tray.show()
-    tray.showMessage("StreamDropMiner", "Arka planda çalışıyor. İkona tıklayıp paneli açabilirsiniz.", icon, 3500)
+    tray.showMessage("streamdropminer", "Arka planda çalışıyor. İkona tıklayıp paneli açabilirsiniz.", icon, 3500)
     app.exec()

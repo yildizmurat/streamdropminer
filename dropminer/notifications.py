@@ -37,7 +37,7 @@ class Notifier:
             return False, "Geçersiz Discord webhook adresi."
 
         payload: dict[str, Any] = {
-            "username": "StreamDropMiner",
+            "username": "streamdropminer",
             "embeds": [
                 {
                     "title": title,

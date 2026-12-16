@@ -1,4 +1,4 @@
-# StreamDropMiner Android Uygulaması
+# streamdropminer Android Uygulaması
 
 Kotlin + Jetpack Compose (Material 3) ile yazılmış yerel Android eşlikçi uygulaması.
 

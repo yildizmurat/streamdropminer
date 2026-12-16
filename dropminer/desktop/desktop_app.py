@@ -46,7 +46,7 @@ class DesktopMainWindow(QMainWindow):
         self._on_minimized = on_minimized_to_tray
         self._on_close_quit = on_close_quit
         self._notified_hide = False
-        self.setWindowTitle("StreamDropMiner — Düşük Kotalı Drop Madencisi")
+        self.setWindowTitle("streamdropminer — Düşük Kotalı Drop Madencisi")
         self.setWindowIcon(icon)
         self.resize(1280, 820)
         self.setMinimumSize(920, 620)
@@ -89,21 +89,21 @@ def run_desktop(
     register_notifier: Callable[[Callable[[str, str], None]], None],
 ) -> None:
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName("StreamDropMiner")
+    app.setApplicationName("streamdropminer")
     has_tray = QSystemTrayIcon.isSystemTrayAvailable()
     app.setQuitOnLastWindowClosed(not has_tray)
 
     icon = _build_tray_icon()
     app.setWindowIcon(icon)
     tray = QSystemTrayIcon(icon, app)
-    tray.setToolTip("StreamDropMiner — Hazır")
+    tray.setToolTip("streamdropminer — Hazır")
 
     win = DesktopMainWindow(
         url,
         icon,
         has_tray=has_tray,
         on_minimized_to_tray=lambda: tray.showMessage(
-            "StreamDropMiner",
+            "streamdropminer",
             "Uygulama sistem tepsisine küçültüldü ve arka planda çalışmaya devam ediyor.",
             icon,
             3000,

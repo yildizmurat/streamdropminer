@@ -174,7 +174,7 @@ fun StreamDropMinerApp(prefs: ServerPrefs) {
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("StreamDropMiner", fontWeight = FontWeight.Bold) },
+                title = { Text("streamdropminer", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF111622),
                     titleContentColor = Color.White,

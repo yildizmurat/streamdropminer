@@ -1,2 +1,2 @@
-# StreamDropMiner ProGuard kuralları
+# streamdropminer ProGuard kuralları
 -dontwarn okhttp3.**

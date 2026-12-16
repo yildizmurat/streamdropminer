@@ -86,7 +86,7 @@ class LoginWindow(QMainWindow):
         self._twitch_device_id: str | None = None
         self._finished = False
 
-        self.setWindowTitle(f"{self.spec['title']} — StreamDropMiner")
+        self.setWindowTitle(f"{self.spec['title']} — streamdropminer")
         self.resize(1060, 760)
 
         root = QWidget(self)

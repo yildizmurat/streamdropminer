@@ -206,7 +206,7 @@ def create_app(engine: MinerEngine | None = None, runtime_env: RuntimeEnv | None
     @app.post("/api/notifications/test")
     async def test_notification() -> dict[str, Any]:
         ok, err = await miner.notifier.notify(
-            title="Test Bildirimi — StreamDropMiner",
+            title="Test Bildirimi — streamdropminer",
             message="Discord webhook bağlantısı ve masaüstü bildirimleri çalışıyor.",
             color=0x38BDF8,
             webhook_url=miner.config.discord_webhook_url,

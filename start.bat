@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
-title StreamDropMiner
-echo StreamDropMiner baslatiliyor...
+title streamdropminer
+echo streamdropminer baslatiliyor...
 python main.py %*
 if errorlevel 1 (
     echo.

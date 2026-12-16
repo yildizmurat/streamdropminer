@@ -1,4 +1,4 @@
-# StreamDropMiner
+# streamdropminer
 
 Twitch, Kick, CHZZK, SOOP, Steam Yayın ve YouTube Gaming üzerindeki oyun ödüllerini (Drops) **video indirmeden**, arka planda ve **ultra düşük internet kotasıyla** takip edip toplayan çoklu platform madencisi.
 
@@ -82,7 +82,7 @@ python extension/build_extension.py
 - **Firefox:** `about:debugging#/runtime/this-firefox` → **Geçici Eklenti Yükle** → `extension/dist/firefox/manifest.json` (veya imzalı/Developer Edition için `extension/dist/streamdropminer-firefox.xpi`).
 
 **Ne yapar?**
-- Açık olduğunuz sitedeki (Twitch, Kick, CHZZK, SOOP, Steam, YouTube) oturumu **tek tıkla** PC veya Raspberry Pi'deki `StreamDropMiner` sunucunuza aktarır.
+- Açık olduğunuz sitedeki (Twitch, Kick, CHZZK, SOOP, Steam, YouTube) oturumu **tek tıkla** PC veya Raspberry Pi'deki `streamdropminer` sunucunuza aktarır.
 - Açık kanalı sunucuya "Bu Kanalı İzlet" diye sabitler.
 - Araç çubuğu rozetinde aktif izleme/hazır ödül sayısını gösterir.
 - Sunucusuz modda: Drops envanter sayfalarında ödülleri otomatik tıklar ve isteğe bağlı olarak yayın sekmelerini sessiz/160p tercihine alır.
