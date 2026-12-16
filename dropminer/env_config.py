@@ -59,6 +59,9 @@ class RuntimeEnv:
     desktop: bool = False
     no_browser: bool = False
     no_tray: bool = False
+    start_tray: bool = False
+    allow_multiple: bool = False
+    log_to_file: bool = False
     auto_start: bool | None = None
     override_sessions: bool = False
     config_overrides: dict[str, Any] = field(default_factory=dict)
@@ -103,6 +106,32 @@ def load_runtime_env(env_file: str | Path | None = None, *, load_file: bool = Tr
         cfg_over["excluded_games"] = eg
     if (wh := _env_str("SDM_DISCORD_WEBHOOK")):
         cfg_over["discord_webhook_url"] = wh
+    if (tg_tok := _env_str("SDM_TELEGRAM_BOT_TOKEN")):
+        cfg_over["telegram_bot_token"] = tg_tok
+    if (tg_chat := _env_str("SDM_TELEGRAM_CHAT_ID")):
+        cfg_over["telegram_chat_id"] = tg_chat
+    if (px := _env_str("SDM_PROXY_URL")):
+        cfg_over["proxy_url"] = px
+    if (lang := _env_str("SDM_LANGUAGE")):
+        cfg_over["language"] = lang.lower()
+    if (theme := _env_str("SDM_THEME").lower()) in ("dark", "light"):
+        cfg_over["theme"] = theme
+    if (lvl := _env_str("SDM_LOG_LEVEL").upper()) in ("DEBUG", "INFO", "WARNING", "ERROR"):
+        cfg_over["log_level"] = lvl
+    if os.getenv("SDM_LOG_TO_FILE", "").strip():
+        cfg_over["log_to_file"] = _env_bool("SDM_LOG_TO_FILE", False)
+    if os.getenv("SDM_REMIND_SUB_REWARDS", "").strip():
+        cfg_over["remind_sub_rewards"] = _env_bool("SDM_REMIND_SUB_REWARDS", True)
+    if os.getenv("SDM_AUTO_CLAIM_POINTS", "").strip():
+        cfg_over["auto_claim_channel_points"] = _env_bool("SDM_AUTO_CLAIM_POINTS", True)
+    if os.getenv("SDM_PREEMPT_HIGHER_PRIORITY", "").strip():
+        cfg_over["preempt_higher_priority"] = _env_bool("SDM_PREEMPT_HIGHER_PRIORITY", True)
+    if os.getenv("SDM_AVAILABLE_DROPS_CHECK", "").strip():
+        cfg_over["available_drops_check"] = _env_bool("SDM_AVAILABLE_DROPS_CHECK", False)
+    if (kscope := _env_str("SDM_KICK_DROP_SCOPE").lower()):
+        cfg_over["kick_drop_scope"] = kscope
+    if (blangs := _env_list("SDM_BROADCASTER_LANGUAGES")) is not None:
+        cfg_over["broadcaster_languages"] = [b.upper() for b in blangs]
     if os.getenv("SDM_SIMULTANEOUS_MINING", "").strip():
         cfg_over["simultaneous_mining"] = _env_bool("SDM_SIMULTANEOUS_MINING", True)
     if os.getenv("SDM_AUTO_CLAIM", "").strip():
@@ -170,6 +199,9 @@ def load_runtime_env(env_file: str | Path | None = None, *, load_file: bool = Tr
         desktop=_env_bool("SDM_DESKTOP", False),
         no_browser=_env_bool("SDM_NO_BROWSER", False),
         no_tray=_env_bool("SDM_NO_TRAY", False),
+        start_tray=_env_bool("SDM_START_TRAY", False),
+        allow_multiple=_env_bool("SDM_ALLOW_MULTIPLE", False),
+        log_to_file=_env_bool("SDM_LOG_TO_FILE", False),
         auto_start=auto_start,
         override_sessions=_env_bool("SDM_ENV_OVERRIDE_SESSIONS", False),
         config_overrides=cfg_over,

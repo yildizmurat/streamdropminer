@@ -8,25 +8,34 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
+from .autostart import set_os_autostart
 from .bandwidth import BandwidthTracker
+from .cookies_io import cookies_to_login_payload, import_cookies_from_browser, parse_netscape_cookies
 from .desktop import build_helper_cmd, has_webengine, subprocess_kwargs
 from .env_config import RuntimeEnv
 from .models import (
     AppConfig,
     CampaignStatus,
+    ChannelPreview,
     ClaimedRecord,
     DropCampaign,
     DropReward,
+    KickDropScope,
     KickWatchMode,
+    LiveChannel,
     LogEntry,
     PlatformAccount,
     PlatformState,
     PlatformStatus,
     PriorityMode,
+    QueueItem,
+    SubRewardReminder,
     WatchSession,
     iso_now,
 )
+from . import APP_NAME, __version__
 from .notifications import Notifier
 from .providers import AuthRequiredError, ChallengeRequiredError, PlatformProvider, ProviderError, create_providers
 from .storage import LocalStore
@@ -42,8 +51,78 @@ def _parse_iso(value: str | None) -> datetime | None:
         return None
 
 
+_LOG_LEVEL_ORDER = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40}
+_GENERIC_GAME_NAMES = {"", "twitch", "kick", "chzzk", "soop", "steam", "youtube", "just chatting"}
+
+
 def _norm(text: str) -> str:
     return text.strip().lower()
+
+
+def _games_match(a: str, b: str) -> bool:
+    na, nb = _norm(a), _norm(b)
+    if na in _GENERIC_GAME_NAMES or nb in _GENERIC_GAME_NAMES:
+        return False
+    if len(na) < 3 or len(nb) < 3:
+        return na == nb
+    return na == nb or na in nb or nb in na
+
+
+def parse_queue_target(raw: str, default_platform: str = "kick") -> tuple[str, str, str]:
+    """URL veya kanal adından `(platform, channel, url)` çıkarır."""
+    text = (raw or "").strip()
+    if not text:
+        raise ValueError("Kanal adı veya URL boş olamaz.")
+    if "://" in text:
+        u = urlparse(text)
+        host = (u.hostname or "").lower()
+        parts = [p for p in u.path.split("/") if p]
+        if "twitch.tv" in host and parts:
+            ch = parts[0].lower()
+            return "twitch", ch, f"https://www.twitch.tv/{ch}"
+        if "kick.com" in host and parts:
+            ch = parts[0].lower()
+            return "kick", ch, f"https://kick.com/{ch}"
+        if "chzzk.naver.com" in host and parts:
+            ch = parts[1] if parts[0] == "live" and len(parts) > 1 else parts[0]
+            return "chzzk", ch, f"https://chzzk.naver.com/live/{ch}"
+        if "sooplive.com" in host and parts:
+            ch = parts[0]
+            return "soop", ch, f"https://play.sooplive.com/{ch}"
+        if "steamcommunity.com" in host and parts:
+            ch = parts[-1]
+            return "steam", ch, f"https://steamcommunity.com/broadcast/watch/{ch}"
+        if "youtube.com" in host or "youtu.be" in host:
+            if "youtu.be" in host and parts:
+                return "youtube", f"watch?v={parts[0]}", text
+            if parts and parts[0] == "watch":
+                vid = (parse_qs(u.query).get("v") or [""])[0]
+                if vid:
+                    return "youtube", f"watch?v={vid}", text
+            if parts and parts[0] == "live" and len(parts) > 1:
+                return "youtube", f"watch?v={parts[1]}", text
+            if parts and parts[0] == "channel" and len(parts) > 1:
+                return "youtube", f"channel/{parts[1]}", text
+            if parts:
+                return "youtube", parts[0], text
+
+    plat = (default_platform or "kick").strip().lower()
+    if plat == "twitch":
+        ch = text.lstrip("@").lower()
+        return "twitch", ch, f"https://www.twitch.tv/{ch}"
+    if plat == "kick":
+        ch = text.lstrip("@").lower()
+        return "kick", ch, f"https://kick.com/{ch}"
+    if plat == "chzzk":
+        return "chzzk", text, f"https://chzzk.naver.com/live/{text}"
+    if plat == "soop":
+        return "soop", text, f"https://play.sooplive.com/{text}"
+    if plat == "steam":
+        return "steam", text, f"https://steamcommunity.com/broadcast/watch/{text}"
+    if plat == "youtube":
+        url = text if text.startswith("http") else f"https://www.youtube.com/{text}"
+        return "youtube", text, url
+    raise ValueError(f"Desteklenmeyen platform: {plat}")
 
 
 def select_candidate_campaigns(
@@ -71,6 +150,12 @@ def select_candidate_campaigns(
             continue
         if camp.next_earnable_reward() is None:
             continue
+        if camp.platform == "kick":
+            scope = getattr(config, "kick_drop_scope", KickDropScope.ALL)
+            if scope == KickDropScope.STREAMERS_ONLY and camp.is_general:
+                continue
+            if scope == KickDropScope.GENERAL_ONLY and not camp.is_general:
+                continue
         in_priority = _norm(camp.game_name) in priority_map
         if config.priority_mode == PriorityMode.PRIORITY_ONLY and not in_priority:
             continue
@@ -83,6 +168,15 @@ def select_candidate_campaigns(
         ends_dt = _parse_iso(camp.ends_at)
         ends_ts = ends_dt.timestamp() if ends_dt else float("inf")
         rem_min = max(1, camp.total_remaining_minutes)
+        kick_scope_rank = (
+            0
+            if (camp.platform == "kick" and getattr(config, "kick_drop_scope", KickDropScope.ALL) == KickDropScope.STREAMERS_FIRST and not camp.is_general)
+            else (
+                1
+                if (camp.platform == "kick" and getattr(config, "kick_drop_scope", KickDropScope.ALL) == KickDropScope.STREAMERS_FIRST)
+                else 0
+            )
+        )
 
         if config.priority_mode == PriorityMode.LOWEST_AVAILABILITY:
             if ends_dt is not None:
@@ -90,10 +184,10 @@ def select_candidate_campaigns(
                 ratio = avail_min / rem_min
             else:
                 ratio = float("inf")
-            return (0 if in_prio else 1, prio_rank, ratio, ends_ts, camp.name.lower())
+            return (0 if in_prio else 1, prio_rank, kick_scope_rank, ratio, ends_ts, camp.name.lower())
 
         # PRIORITY_ONLY veya ENDING_SOONEST
-        return (0 if in_prio else 1, prio_rank, ends_ts, camp.name.lower())
+        return (0 if in_prio else 1, prio_rank, kick_scope_rank, ends_ts, camp.name.lower())
 
     eligible.sort(key=_sort_key)
     return eligible
@@ -104,6 +198,9 @@ class _PlatformRuntime:
     provider: PlatformProvider
     status: PlatformStatus
     campaigns: list[DropCampaign] = field(default_factory=list)
+    sub_rewards: list[SubRewardReminder] = field(default_factory=list)
+    tracked_channels: dict[str, LiveChannel] = field(default_factory=dict)
+    candidate_first_seen: dict[str, float] = field(default_factory=dict)
     task: asyncio.Task[None] | None = None
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
     wake_event: asyncio.Event = field(default_factory=asyncio.Event)
@@ -111,6 +208,7 @@ class _PlatformRuntime:
     skipped_channels: dict[str, float] = field(default_factory=dict)  # login -> expire monotonic
     last_refresh_mono: float = 0.0
     last_progress_mono: float = 0.0
+    last_preempt_check_mono: float = 0.0
     last_progress_key: str | None = None
     last_progress_value: int = -1
     last_progress_changed_mono: float = 0.0
@@ -133,6 +231,13 @@ class MinerEngine:
         self.bandwidth = BandwidthTracker(self.store.load_stats())
         self.notifier = Notifier()
         self.claimed_history: list[ClaimedRecord] = self.store.load_claimed_history()
+        self.queue: list[QueueItem] = self.store.load_queue()
+        self.queue_running: bool = False
+        self._last_queue_save_mono: float = 0.0
+        sub_state = self.store.load_sub_rewards_state()
+        self._seen_sub_rewards: set[str] = set(sub_state["seen"])
+        self._dismissed_sub_rewards: set[str] = set(sub_state["dismissed"])
+        self._session_reminded_games: set[str] = set()
         self._sessions: dict[str, dict[str, Any]] = self.store.load_sessions()
         if self.runtime_env.session_seeds:
             seeded = False
@@ -160,6 +265,7 @@ class MinerEngine:
         )
         self._runtimes: dict[str, _PlatformRuntime] = {}
         for name, prov in providers.items():
+            prov.data_dir = self.store.data_dir
             enabled = bool(self.config.enabled_platforms.get(name, True))
             status = PlatformStatus(
                 platform=name,
@@ -190,6 +296,9 @@ class MinerEngine:
         lvl = level.upper()
         if lvl not in ("DEBUG", "INFO", "WARNING", "ERROR"):
             lvl = "INFO"
+        min_lvl = _LOG_LEVEL_ORDER.get(str(getattr(self.config, "log_level", "INFO")).upper(), 20)
+        if _LOG_LEVEL_ORDER[lvl] < min_lvl:
+            return
         self._log_seq += 1
         entry = LogEntry(
             id=self._log_seq,
@@ -199,6 +308,14 @@ class MinerEngine:
             message=message,
         )
         self._logs.append(entry)
+        if getattr(self.config, "log_to_file", False) or self.runtime_env.log_to_file:
+            with contextlib.suppress(OSError):
+                lp = self.store.log_path
+                if lp.exists() and lp.stat().st_size > 5 * 1024 * 1024:
+                    bak = lp.with_suffix(".log.old")
+                    lp.replace(bak)
+                with open(lp, "a", encoding="utf-8") as fp:
+                    fp.write(f"{entry.timestamp} [{lvl}] [{platform}] {message}\n")
         self._emit_event({"type": "log", "entry": entry.model_dump()})
 
     def _emit_event(self, payload: dict[str, Any]) -> None:
@@ -259,12 +376,23 @@ class MinerEngine:
                     all_games.add(c.game_name)
 
         history_slice = list(self.claimed_history)[-50:]
+        sub_list = self.get_sub_rewards(include_dismissed=False)
+        matched_subs = sum(1 for s in sub_list if s.get("matches_user_game"))
+        unread_subs = sum(1 for s in sub_list if s.get("id") not in self._seen_sub_rewards and s.get("matches_user_game"))
         return {
+            "app_name": APP_NAME,
+            "version": __version__,
             "platforms": platforms,
             "bandwidth": self.bandwidth.snapshot(cfg.reference_bitrate_mbps),
             "config": cfg.model_dump(mode="json"),
             "discovered_games": sorted(all_games, key=str.lower),
             "claimed_history": [r.model_dump(mode="json") for r in reversed(history_slice)],
+            "sub_rewards": sub_list,
+            "sub_rewards_count": len(sub_list),
+            "sub_rewards_matched_count": matched_subs,
+            "sub_rewards_unread_count": unread_subs,
+            "queue": [q.to_public_dict() for q in list(self.queue)],
+            "queue_running": self.queue_running,
             "browser_support_available": self.browser_support_available,
             "sessions_encrypted": self.store.sessions_encrypted,
             "is_remote_exposed": self.runtime_env.is_remote_exposed,
@@ -291,6 +419,446 @@ class MinerEngine:
     def get_logs(self, limit: int = 200) -> list[dict[str, Any]]:
         items = list(self._logs)[-max(1, min(limit, 400)) :]
         return [e.model_dump() for e in items]
+
+    def get_tracked_channels(self, platform: str | None = None) -> list[dict[str, Any]]:
+        targets = [self._require_runtime(platform)] if platform else list(self._runtimes.values())
+        rows: list[dict[str, Any]] = []
+        for rt in targets:
+            for ch in list(rt.tracked_channels.values()):
+                rows.append(ch.model_dump(mode="json", exclude={"extra"}))
+        rows.sort(key=lambda c: (-int(c.get("viewers") or 0), str(c.get("login") or "")))
+        return rows
+
+    def _record_tracked_channels(self, rt: _PlatformRuntime, channels: list[LiveChannel]) -> None:
+        if not channels:
+            return
+        max_keep = min(199, max(40, int(self.config.connection_quality or 1) * 35))
+        for ch in channels:
+            rt.tracked_channels[ch.login.lower()] = ch
+        if len(rt.tracked_channels) > max_keep:
+            top = sorted(rt.tracked_channels.values(), key=lambda c: c.viewers, reverse=True)[:max_keep]
+            rt.tracked_channels = {c.login.lower(): c for c in top}
+        rt.status.tracked_channels_count = len(rt.tracked_channels)
+
+    def _collect_user_game_sets(self) -> tuple[list[str], list[str], list[str], list[str]]:
+        prio = [g for g in self.config.priority_games if g.strip()]
+        watching: list[str] = []
+        active_drop: list[str] = []
+        for rt in list(self._runtimes.values()):
+            ws = rt.status.watch_session
+            if ws and ws.game_name:
+                watching.append(ws.game_name)
+            for c in list(rt.campaigns):
+                if c.status == CampaignStatus.ACTIVE and not c.is_finished and c.game_name:
+                    active_drop.append(c.game_name)
+        claimed = [r.game_name for r in list(self.claimed_history)[-40:] if r.game_name]
+        return prio, watching, active_drop, claimed
+
+    def _evaluate_sub_rewards(self) -> list[SubRewardReminder]:
+        prio, watching, active_drop, claimed = self._collect_user_game_sets()
+        out: list[SubRewardReminder] = []
+        seen_ids: set[str] = set()
+        for rt in list(self._runtimes.values()):
+            for item in list(rt.sub_rewards):
+                if item.id in seen_ids:
+                    continue
+                seen_ids.add(item.id)
+                matched = False
+                reason = ""
+                if any(_games_match(item.game_name, g) for g in prio):
+                    matched, reason = True, "Öncelikli oyununuz"
+                elif any(_games_match(item.game_name, g) for g in watching):
+                    matched, reason = True, "Şu an izlediğiniz oyun"
+                elif any(_games_match(item.game_name, g) for g in active_drop):
+                    matched, reason = True, "Aktif drop kampanyası olan oyun"
+                elif any(_games_match(item.game_name, g) for g in claimed):
+                    matched, reason = True, "Daha önce ödül aldığınız oyun"
+                elif item.is_sitewide:
+                    matched, reason = True, "Site geneli kampanya"
+                copy_item = item.model_copy(
+                    update={
+                        "matches_user_game": matched,
+                        "match_reason": reason,
+                        "dismissed": item.id in self._dismissed_sub_rewards,
+                    }
+                )
+                out.append(copy_item)
+        out.sort(key=lambda s: (0 if s.matches_user_game else 1, s.ends_at or "9999", s.name.lower()))
+        return out
+
+    def get_sub_rewards(self, *, include_dismissed: bool = False) -> list[dict[str, Any]]:
+        items = self._evaluate_sub_rewards()
+        if not include_dismissed:
+            items = [i for i in items if not i.dismissed]
+        return [i.model_dump(mode="json") for i in items]
+
+    def dismiss_sub_reward(self, reward_id: str) -> bool:
+        rid = reward_id.strip()
+        if not rid:
+            return False
+        self._dismissed_sub_rewards.add(rid)
+        self._seen_sub_rewards.add(rid)
+        self.store.save_sub_rewards_state(self._seen_sub_rewards, self._dismissed_sub_rewards)
+        self._schedule_state_broadcast()
+        return True
+
+    def reset_sub_rewards(self) -> None:
+        self._dismissed_sub_rewards.clear()
+        self._seen_sub_rewards.clear()
+        self._session_reminded_games.clear()
+        self.store.save_sub_rewards_state(self._seen_sub_rewards, self._dismissed_sub_rewards)
+        self._schedule_state_broadcast()
+
+    async def _send_notification(
+        self,
+        *,
+        title: str,
+        message: str,
+        color: int = 0x53FC18,
+        url: str | None = None,
+    ) -> tuple[bool, str | None]:
+        return await self.notifier.notify(
+            title=title,
+            message=message,
+            color=color,
+            webhook_url=self.config.discord_webhook_url,
+            telegram_bot_token=self.config.telegram_bot_token,
+            telegram_chat_id=self.config.telegram_chat_id,
+            url=url,
+            desktop_enabled=self.config.desktop_notifications,
+            proxy_url=self.config.proxy_url,
+        )
+
+    async def _notify_new_sub_rewards(self, *, focus_game: str | None = None) -> int:
+        if not self.config.remind_sub_rewards:
+            return 0
+        items = self._evaluate_sub_rewards()
+        sent = 0
+        state_dirty = False
+        for item in items:
+            if item.dismissed:
+                continue
+            focus_hit = bool(focus_game and _games_match(item.game_name, focus_game))
+            eligible = item.matches_user_game or self.config.remind_sub_rewards_all_games or focus_hit
+            if not eligible:
+                continue
+            is_new = item.id not in self._seen_sub_rewards
+            if not is_new and focus_hit:
+                g_key = f"{item.id}:{_norm(focus_game or '')}"
+                if g_key in self._session_reminded_games:
+                    continue
+                self._session_reminded_games.add(g_key)
+                self.log(
+                    "INFO",
+                    item.platform,
+                    f"Hatırlatma — {item.game_name} için abonelik/hediye abonelik ödülü de var: "
+                    f"{item.name} ({item.rule_label}).",
+                )
+                sent += 1
+                continue
+            if not is_new:
+                continue
+            self._seen_sub_rewards.add(item.id)
+            state_dirty = True
+            rewards_str = ", ".join(item.reward_names[:3]) if item.reward_names else item.name
+            reason_txt = f" [{item.match_reason}]" if item.match_reason else ""
+            msg = (
+                f"**{item.game_name}**{reason_txt}\n"
+                f"{item.name} — {item.rule_label}\n"
+                f"Ödüller: {rewards_str}"
+            )
+            self.log("INFO", item.platform, f"ABONELİK ÖDÜLÜ HATIRLATMASI: {item.game_name} — {item.name} ({item.rule_label})")
+            await self._send_notification(
+                title=f"Abonelik Ödülü — {item.game_name}",
+                message=msg,
+                color=0xF59E0B,
+                url=item.external_url or item.about_url,
+            )
+            sent += 1
+        if state_dirty:
+            self.store.save_sub_rewards_state(self._seen_sub_rewards, self._dismissed_sub_rewards)
+        return sent
+
+    # --- Özel İzleme Kuyruğu ---
+
+    def _save_queue_now(self) -> None:
+        self._last_queue_save_mono = time.monotonic()
+        self.store.save_queue(self.queue)
+
+    def get_queue(self) -> list[dict[str, Any]]:
+        return [q.to_public_dict() for q in list(self.queue)]
+
+    def add_queue_item(
+        self,
+        target: str,
+        *,
+        platform: str = "kick",
+        target_minutes: int = 0,
+        label: str = "",
+        campaign_id: str | None = None,
+        avatar_url: str | None = None,
+    ) -> QueueItem:
+        plat, channel, url = parse_queue_target(target, platform)
+        self._require_runtime(plat)
+        mins = max(0, min(10080, int(target_minutes or 0)))
+        for existing in self.queue:
+            if existing.platform == plat and existing.channel.lower() == channel.lower():
+                existing.target_minutes = mins
+                if label:
+                    existing.label = label
+                if existing.status in ("finished", "stopped"):
+                    existing.status = "queued"
+                    existing.elapsed_seconds = 0
+                existing.retry_after_ts = 0.0
+                existing.error = None
+                self._save_queue_now()
+                self._schedule_state_broadcast()
+                return existing
+        item = QueueItem(
+            platform=plat,
+            channel=channel,
+            url=url,
+            label=label.strip() or channel,
+            target_minutes=mins,
+            campaign_id=campaign_id,
+            avatar_url=avatar_url,
+        )
+        self.queue.append(item)
+        self._save_queue_now()
+        self.log("INFO", plat, f"Kuyruğa eklendi: {item.label} ({mins if mins > 0 else '∞'} dk).")
+        self._schedule_state_broadcast()
+        return item
+
+    def add_campaign_to_queue(
+        self,
+        platform: str,
+        campaign_id: str,
+        *,
+        target_minutes: int = 0,
+        channel_login: str | None = None,
+    ) -> list[QueueItem]:
+        rt = self._require_runtime(platform)
+        camp = next((c for c in rt.campaigns if c.id == campaign_id), None)
+        if camp is None:
+            raise ValueError("Kampanya bulunamadı.")
+        added: list[QueueItem] = []
+        previews: list[ChannelPreview] = list(camp.allowed_channels)
+        if not previews and camp.allowed_channel_logins:
+            for lg in camp.allowed_channel_logins:
+                previews.append(ChannelPreview(login=lg, display_name=lg))
+        if channel_login:
+            want = channel_login.strip().lower()
+            match = next((p for p in previews if p.login.lower() == want), None)
+            added.append(
+                self.add_queue_item(
+                    want,
+                    platform=platform,
+                    target_minutes=target_minutes,
+                    label=f"{getattr(match, 'display_name', want)} — {camp.game_name}",
+                    campaign_id=camp.id,
+                    avatar_url=getattr(match, "avatar_url", None),
+                )
+            )
+            return added
+        if not previews:
+            raise ValueError("Bu kampanya genel kategoride; özel yayıncı listesi yok.")
+        for p in previews[:40]:
+            added.append(
+                self.add_queue_item(
+                    p.login,
+                    platform=platform,
+                    target_minutes=target_minutes,
+                    label=f"{p.display_name} — {camp.game_name}",
+                    campaign_id=camp.id,
+                    avatar_url=p.avatar_url,
+                )
+            )
+        return added
+
+    def update_queue_item(self, item_id: str, *, target_minutes: int | None = None, label: str | None = None) -> QueueItem:
+        item = next((q for q in self.queue if q.id == item_id), None)
+        if item is None:
+            raise ValueError("Kuyruk öğesi bulunamadı.")
+        if target_minutes is not None:
+            item.target_minutes = max(0, min(10080, int(target_minutes)))
+            if item.status == "finished" and (item.target_minutes == 0 or item.elapsed_seconds < item.target_minutes * 60):
+                item.status = "queued"
+        if label is not None and label.strip():
+            item.label = label.strip()
+        self._save_queue_now()
+        self._schedule_state_broadcast()
+        return item
+
+    def _interrupt_if_watching_queue_item(self, item_id: str) -> None:
+        for rt in self._runtimes.values():
+            ws = rt.status.watch_session
+            if ws and ws.queue_item_id == item_id:
+                rt.consecutive_tick_failures = 99
+                rt.wake_event.set()
+
+    def remove_queue_item(self, item_id: str) -> bool:
+        before = len(self.queue)
+        self.queue = [q for q in self.queue if q.id != item_id]
+        if len(self.queue) == before:
+            return False
+        self._interrupt_if_watching_queue_item(item_id)
+        self._save_queue_now()
+        self._schedule_state_broadcast()
+        return True
+
+    def move_queue_item(self, item_id: str, direction: int) -> bool:
+        idx = next((i for i, q in enumerate(self.queue) if q.id == item_id), -1)
+        if idx < 0:
+            return False
+        target = idx + (-1 if direction < 0 else 1)
+        if not (0 <= target < len(self.queue)):
+            return False
+        self.queue[idx], self.queue[target] = self.queue[target], self.queue[idx]
+        self._save_queue_now()
+        self._schedule_state_broadcast()
+        return True
+
+    async def queue_item_action(self, item_id: str, action: str) -> QueueItem:
+        item = next((q for q in self.queue if q.id == item_id), None)
+        if item is None:
+            raise ValueError("Kuyruk öğesi bulunamadı.")
+        act = action.strip().lower()
+        if act == "pause":
+            item.status = "paused"
+            self._interrupt_if_watching_queue_item(item_id)
+        elif act == "stop":
+            item.status = "stopped"
+            self._interrupt_if_watching_queue_item(item_id)
+        elif act == "reset":
+            item.elapsed_seconds = 0
+            item.status = "queued"
+            item.retry_after_ts = 0.0
+            item.error = None
+            self._interrupt_if_watching_queue_item(item_id)
+        elif act in ("resume", "start"):
+            if item.status == "finished":
+                item.elapsed_seconds = 0
+            item.status = "queued"
+            item.retry_after_ts = 0.0
+            item.error = None
+            if act == "start":
+                self.queue = [item] + [q for q in self.queue if q.id != item_id]
+                self.queue_running = True
+                rt = self._require_runtime(item.platform)
+                rt.status.queue_active = True
+                if rt.status.account.authenticated:
+                    if not rt.status.running:
+                        await self.start_platform(item.platform)
+                    else:
+                        rt.consecutive_tick_failures = 99
+                        rt.wake_event.set()
+        else:
+            raise ValueError(f"Geçersiz kuyruk işlemi: {action}")
+        self._save_queue_now()
+        self._schedule_state_broadcast()
+        return item
+
+    async def start_queue(self, platform: str | None = None) -> dict[str, str]:
+        self.queue_running = True
+        now_ts = time.time()
+        target_plats: set[str] = set()
+        for q in self.queue:
+            if platform and q.platform != platform:
+                continue
+            if q.status in ("queued", "retry", "live"):
+                if q.status == "retry":
+                    q.retry_after_ts = min(q.retry_after_ts, now_ts)
+                target_plats.add(q.platform)
+        results: dict[str, str] = {}
+        for plat in sorted(target_plats):
+            rt = self._runtimes.get(plat)
+            if rt is None:
+                continue
+            rt.status.queue_active = True
+            if not rt.status.account.authenticated:
+                results[plat] = "giris_gerekli"
+                continue
+            try:
+                if not rt.status.running:
+                    await self.start_platform(plat)
+                else:
+                    rt.consecutive_tick_failures = 99
+                    rt.wake_event.set()
+                results[plat] = "baslatildi"
+            except Exception as exc:
+                results[plat] = f"hata: {exc}"
+        if not results:
+            self.queue_running = False
+        self._save_queue_now()
+        self._schedule_state_broadcast()
+        return results
+
+    def stop_queue(self, platform: str | None = None) -> None:
+        if not platform:
+            self.queue_running = False
+        for q in self.queue:
+            if platform and q.platform != platform:
+                continue
+            if q.status == "live":
+                q.status = "queued"
+        for name, rt in self._runtimes.items():
+            if platform and name != platform:
+                continue
+            rt.status.queue_active = False
+            if rt.status.watch_session and rt.status.watch_session.queue_item_id:
+                rt.consecutive_tick_failures = 99
+                rt.wake_event.set()
+        if platform and not any(rt.status.queue_active for rt in self._runtimes.values()):
+            self.queue_running = False
+        self._save_queue_now()
+        self._schedule_state_broadcast()
+
+    def _next_queue_item(self, platform: str) -> QueueItem | None:
+        if not self.queue_running:
+            return None
+        now_ts = time.time()
+        for q in self.queue:
+            if q.platform != platform:
+                continue
+            if q.status == "queued":
+                return q
+            if q.status == "retry" and q.retry_after_ts <= now_ts:
+                return q
+        return None
+
+    async def import_cookies_txt(self, platform: str, raw_text: str) -> PlatformAccount:
+        self._require_runtime(platform)
+        cookies = parse_netscape_cookies(raw_text, platform)
+        payload = cookies_to_login_payload(platform, cookies)
+        return await self.login_with_token(platform, payload)
+
+    async def import_browser_cookies(self, platform: str, browser: str = "auto") -> PlatformAccount:
+        self._require_runtime(platform)
+        cookies = await asyncio.to_thread(import_cookies_from_browser, platform, browser)
+        payload = cookies_to_login_payload(platform, cookies)
+        return await self.login_with_token(platform, payload)
+
+    def get_debug_dump(self) -> dict[str, Any]:
+        """Hata ayıklama için token/şifrelerden arındırılmış JSON özeti üretir."""
+        cfg = self.config.model_dump(mode="json")
+        if cfg.get("discord_webhook_url"):
+            cfg["discord_webhook_url"] = "***REDACTED***"
+        if cfg.get("telegram_bot_token"):
+            cfg["telegram_bot_token"] = "***REDACTED***"
+        if cfg.get("proxy_url") and "@" in cfg["proxy_url"]:
+            cfg["proxy_url"] = "***REDACTED***"
+        snap = self.get_state_snapshot()
+        snap["config"] = cfg
+        return {
+            "generated_at": iso_now(),
+            "app": APP_NAME,
+            "version": __version__,
+            "state": snap,
+            "campaigns": self.get_campaigns_list(),
+            "sub_rewards_all": self.get_sub_rewards(include_dismissed=True),
+            "tracked_channels": self.get_tracked_channels()[:100],
+            "logs": self.get_logs(150),
+        }
 
     async def startup(self) -> None:
         if self._started:
@@ -359,12 +927,14 @@ class MinerEngine:
             with contextlib.suppress(Exception):
                 await rt.provider.close()
         self.store.save_stats(self.bandwidth.export_raw())
+        self.store.save_queue(self.queue)
 
     async def _persist_stats_loop(self) -> None:
         while True:
             await asyncio.sleep(30)
             with contextlib.suppress(Exception):
                 self.store.save_stats(self.bandwidth.export_raw())
+        self.store.save_queue(self.queue)
 
     def update_config(self, updates: dict[str, Any]) -> AppConfig:
         old_cfg = self.config
@@ -382,6 +952,15 @@ class MinerEngine:
         self.config = new_cfg
         self.store.save_config(new_cfg)
         self.log("INFO", "system", "Ayarlar kaydedildi.")
+
+        if old_cfg.autostart_os != new_cfg.autostart_os or (
+            new_cfg.autostart_os and old_cfg.autostart_tray != new_cfg.autostart_tray
+        ):
+            ok_as, err_as = set_os_autostart(new_cfg.autostart_os, minimized_tray=new_cfg.autostart_tray)
+            if ok_as:
+                self.log("INFO", "system", f"Sistem başlangıcı {'etkinleştirildi' if new_cfg.autostart_os else 'kapatıldı'}.")
+            elif err_as:
+                self.log("WARNING", "system", err_as)
 
         loop = self._loop
         for name, rt in self._runtimes.items():
@@ -403,7 +982,13 @@ class MinerEngine:
             old_cfg.kick_watch_mode != new_cfg.kick_watch_mode
             or (
                 new_cfg.kick_watch_mode == KickWatchMode.BROWSER_LITE
-                and old_cfg.kick_browser_media_mode != new_cfg.kick_browser_media_mode
+                and (
+                    old_cfg.kick_browser_media_mode != new_cfg.kick_browser_media_mode
+                    or old_cfg.kick_browser_enforce_mute != new_cfg.kick_browser_enforce_mute
+                    or old_cfg.kick_browser_hide_player != new_cfg.kick_browser_hide_player
+                    or old_cfg.kick_browser_mini_player != new_cfg.kick_browser_mini_player
+                    or old_cfg.kick_browser_persistent_profile != new_cfg.kick_browser_persistent_profile
+                )
             )
         )
         if kick_mode_changed and "kick" in self._runtimes:
@@ -431,6 +1016,11 @@ class MinerEngine:
                             await self.refresh_campaigns(pn, quiet=True)
                     loop.create_task(_safe_refresh())
 
+        if (not old_cfg.remind_sub_rewards) and new_cfg.remind_sub_rewards:
+            for rt in self._runtimes.values():
+                rt.last_refresh_mono = 0.0
+                if rt.status.running:
+                    rt.wake_event.set()
         self._schedule_state_broadcast()
         return new_cfg
 
@@ -541,6 +1131,7 @@ class MinerEngine:
         try:
             campaigns = await rt.provider.fetch_campaigns()
             rt.campaigns = campaigns
+            rt.sub_rewards = list(getattr(rt.provider, "last_sub_rewards", []) or [])
             rt.last_refresh_mono = time.monotonic()
             rt.status.last_refresh_at = iso_now()
             rt.status.last_error = None
@@ -554,6 +1145,8 @@ class MinerEngine:
                 )
             if self.config.auto_claim and rt.status.account.authenticated:
                 await self._process_auto_claims(rt)
+            with contextlib.suppress(Exception):
+                await self._notify_new_sub_rewards()
             if not rt.status.watch_session:
                 rt.status.state = prev_state if prev_state != PlatformState.FETCHING else PlatformState.IDLE
                 if not rt.status.running:
@@ -614,13 +1207,13 @@ class MinerEngine:
                 color = int(rt.provider.accent_color.lstrip("#"), 16)
             except ValueError:
                 color = 0x38BDF8
-            await self.notifier.notify(
+            await self._send_notification(
                 title=f"Drop Kazanıldı — {rt.provider.display_name}",
                 message=f"**{camp.game_name}**\n{reward.name}",
                 color=color,
-                webhook_url=self.config.discord_webhook_url,
-                desktop_enabled=self.config.desktop_notifications,
             )
+            with contextlib.suppress(Exception):
+                await self._notify_new_sub_rewards(focus_game=camp.game_name)
             self._schedule_state_broadcast()
         return ok, msg
 
@@ -673,6 +1266,10 @@ class MinerEngine:
         await rt.provider.stop_watch()
         rt.status.running = False
         rt.status.watch_session = None
+        rt.status.queue_active = False
+        for q in self.queue:
+            if q.platform == platform and q.status == "live":
+                q.status = "queued"
         if rt.status.state != PlatformState.AUTH_REQUIRED:
             rt.status.state = PlatformState.IDLE
             rt.status.status_message = (
@@ -733,6 +1330,12 @@ class MinerEngine:
         rt = self._require_runtime(platform)
         rt.status.manual_campaign_id = None
         rt.status.manual_channel_login = None
+        rt.status.queue_active = False
+        for q in self.queue:
+            if q.platform == platform and q.status == "live":
+                q.status = "queued"
+        if not any(r.status.queue_active for r in self._runtimes.values()):
+            self.queue_running = False
         rt.consecutive_tick_failures = 99
         rt.wake_event.set()
         self.log("INFO", platform, "Otomatik kampanya seçimine dönüldü.")
@@ -761,6 +1364,59 @@ class MinerEngine:
         prov = rt.provider
         now_m = time.monotonic()
         rt.skipped_channels = {k: exp for k, exp in rt.skipped_channels.items() if exp > now_m}
+
+        # 0) Özel izleme kuyruğu aktifse öncelik ver
+        if self.queue_running and rt.status.queue_active and not rt.status.manual_channel_login and not rt.status.manual_campaign_id:
+            while True:
+                q_item = self._next_queue_item(prov.name)
+                if q_item is None:
+                    has_pending = any(q.platform == prov.name and q.status in ("queued", "retry") for q in self.queue)
+                    if not has_pending:
+                        rt.status.queue_active = False
+                        if not any(r.status.queue_active for r in self._runtimes.values()):
+                            self.queue_running = False
+                        self.log("INFO", prov.name, "Özel izleme kuyruğu tamamlandı.")
+                    break
+                q_item.last_checked_at = iso_now()
+                ch = await prov.resolve_channel(q_item.channel)
+                if ch is None or not ch.is_live:
+                    q_item.status = "retry"
+                    q_item.retry_after_ts = time.time() + 180
+                    q_item.error = "Çevrimdışı — 3 dk sonra tekrar denenecek"
+                    self.log("INFO", prov.name, f"Kuyruk çevrimdışı, sonrakine geçiliyor: {q_item.label}")
+                    continue
+                camp = next((c for c in rt.campaigns if c.id == q_item.campaign_id), None) if q_item.campaign_id else None
+                if await prov.start_watch(ch, camp):
+                    actual_ch = getattr(prov, "_current_channel", None) or ch
+                    q_item.status = "live"
+                    q_item.error = None
+                    if not q_item.avatar_url and actual_ch.avatar_url:
+                        q_item.avatar_url = actual_ch.avatar_url
+                    self._save_queue_now()
+                    active_reward = camp.next_earnable_reward() if camp else None
+                    rt.status.watch_session = WatchSession(
+                        platform=prov.name,
+                        channel=actual_ch,
+                        campaign_id=camp.id if camp else None,
+                        campaign_name=camp.name if camp else None,
+                        game_name=(camp.game_name if camp else None) or actual_ch.game_name,
+                        active_reward_id=active_reward.id if active_reward else None,
+                        active_reward_name=active_reward.name if active_reward else None,
+                        queue_item_id=q_item.id,
+                        mode_label=prov.get_watch_mode_label(),
+                        manual_override=True,
+                    )
+                    rt.status.state = PlatformState.WATCHING
+                    rt.status.status_message = f"Kuyruk: {actual_ch.display_name}"
+                    self._reset_progress_stall_tracker(rt, active_reward)
+                    self.log("INFO", prov.name, f"Kuyruk izleme başladı: {q_item.label}")
+                    with contextlib.suppress(Exception):
+                        await self._notify_new_sub_rewards(focus_game=rt.status.watch_session.game_name)
+                    self._schedule_state_broadcast()
+                    return True
+                q_item.status = "retry"
+                q_item.retry_after_ts = time.time() + 180
+                q_item.error = "Yayın başlatılamadı"
 
         # 1) Manuel kanal seçimi varsa öncelik ver
         if rt.status.manual_channel_login:
@@ -813,6 +1469,7 @@ class MinerEngine:
                 return False
             try:
                 channels = await prov.find_live_channels(camp)
+                self._record_tracked_channels(rt, channels)
             except (AuthRequiredError, ChallengeRequiredError):
                 raise
             except Exception as exc:
@@ -857,6 +1514,8 @@ class MinerEngine:
                         f"İzleme başladı: {ch.display_name} — {camp.game_name} / "
                         f"{active_reward.name if active_reward else camp.name} [{prov.get_watch_mode_label()}]",
                     )
+                    with contextlib.suppress(Exception):
+                        await self._notify_new_sub_rewards(focus_game=camp.game_name)
                     self._schedule_state_broadcast()
                     return True
                 rt.skipped_channels[ch.login] = time.monotonic() + 300
@@ -876,12 +1535,10 @@ class MinerEngine:
                     try:
                         await self.refresh_campaigns(prov.name)
                     except (AuthRequiredError, ChallengeRequiredError) as exc:
-                        await self.notifier.notify(
+                        await self._send_notification(
                             title=f"Oturum Uyarısı — {prov.display_name}",
                             message=str(exc),
                             color=0xF59E0B,
-                            webhook_url=self.config.discord_webhook_url,
-                            desktop_enabled=self.config.desktop_notifications,
                         )
                         rt.status.running = False
                         await prov.stop_watch()
@@ -905,7 +1562,17 @@ class MinerEngine:
                         self._schedule_state_broadcast()
                         return
                     if not started:
-                        await self._sleep_interruptible(rt, 90)
+                        wait_sec = 90.0
+                        now_utc = datetime.now(timezone.utc)
+                        for c in rt.campaigns:
+                            if c.status == CampaignStatus.UPCOMING and c.starts_at:
+                                sdt = _parse_iso(c.starts_at)
+                                if sdt and sdt > now_utc:
+                                    delta = (sdt - now_utc).total_seconds() + 5.0
+                                    if delta < wait_sec:
+                                        wait_sec = max(5.0, delta)
+                                        rt.last_refresh_mono = 0.0
+                        await self._sleep_interruptible(rt, wait_sec)
                         continue
                     rt.consecutive_tick_failures = 0
                     rt.last_progress_mono = time.monotonic()
@@ -936,10 +1603,38 @@ class MinerEngine:
                         session.last_heartbeat_at = iso_now()
                         session.blocked_media_requests = prov.blocked_media_requests
                         self.bandwidth.record_watch_seconds(prov.name, interval)
+                        if session.queue_item_id:
+                            q_item = next((q for q in self.queue if q.id == session.queue_item_id), None)
+                            if q_item is not None and q_item.status == "live":
+                                q_item.elapsed_seconds += interval
+                                if (time.monotonic() - self._last_queue_save_mono) >= 45:
+                                    self._save_queue_now()
+                                if q_item.target_minutes > 0 and q_item.elapsed_seconds >= q_item.target_minutes * 60:
+                                    q_item.status = "finished"
+                                    q_item.error = None
+                                    self._save_queue_now()
+                                    self.log("INFO", prov.name, f"Kuyruk hedefi tamamlandı: {q_item.label} ({q_item.target_minutes} dk).")
+                                    await self._send_notification(
+                                        title=f"Kuyruk Tamamlandı — {prov.display_name}",
+                                        message=f"**{q_item.label}** ({q_item.target_minutes} dk hedefine ulaşıldı).",
+                                        color=0x22C55E,
+                                    )
+                                    await prov.stop_watch()
+                                    rt.status.watch_session = None
+                                    rt.consecutive_tick_failures = 0
+                                    self._schedule_state_broadcast()
+                                    continue
                     else:
                         rt.consecutive_tick_failures += 1
                         session.heartbeats_failed += 1
                         if rt.consecutive_tick_failures >= 3:
+                            if session.queue_item_id and rt.consecutive_tick_failures < 99:
+                                q_item = next((q for q in self.queue if q.id == session.queue_item_id), None)
+                                if q_item is not None and q_item.status == "live":
+                                    q_item.status = "retry"
+                                    q_item.retry_after_ts = time.time() + 180
+                                    q_item.error = err or "Yayın kesildi"
+                                    self._save_queue_now()
                             if err and rt.consecutive_tick_failures < 99:
                                 self.log("WARNING", prov.name, f"Kanal değiştiriliyor ({session.channel.display_name}): {err}")
                                 rt.skipped_channels[session.channel.login] = time.monotonic() + 300
@@ -981,6 +1676,12 @@ class MinerEngine:
                         if self.config.auto_claim:
                             await self._process_auto_claims(rt)
 
+                    if self.config.auto_claim_channel_points:
+                        with contextlib.suppress(Exception):
+                            cp_n = await prov.check_and_claim_channel_points(session.channel)
+                            if cp_n > 0:
+                                rt.status.channel_points_claimed += cp_n
+
                     # Aktif ödül değişti mi / kampanya bitti mi / durakladı mı kontrol et
                     active_camp = next((c for c in rt.campaigns if c.id == session.campaign_id), None)
                     if active_camp is not None:
@@ -1015,6 +1716,39 @@ class MinerEngine:
                                 rt.status.watch_session = None
                                 self._schedule_state_broadcast()
                                 continue
+
+                # Daha yüksek öncelikli bir kampanya canlıya geçtiyse geçiş yap (TDM / kickautodrops davranışı)
+                session = rt.status.watch_session
+                if (
+                    self.config.preempt_higher_priority
+                    and session is not None
+                    and not session.manual_override
+                    and not session.queue_item_id
+                    and (now_m - rt.last_preempt_check_mono) >= max(180, self.config.progress_poll_seconds * 3)
+                ):
+                    rt.last_preempt_check_mono = now_m
+                    ordered = select_candidate_campaigns(rt.campaigns, self.config)
+                    cur_idx = next((i for i, c in enumerate(ordered) if c.id == session.campaign_id), len(ordered))
+                    for higher in ordered[:cur_idx]:
+                        try:
+                            chs = await prov.find_live_channels(higher)
+                            self._record_tracked_channels(rt, chs)
+                        except Exception:
+                            chs = []
+                        if chs:
+                            first = rt.candidate_first_seen.setdefault(higher.id, now_m)
+                            if (now_m - first) >= self.config.online_delay_seconds:
+                                self.log(
+                                    "INFO",
+                                    prov.name,
+                                    f"Daha yüksek öncelikli kampanya canlı ({higher.game_name} — {higher.name}); geçiş yapılıyor.",
+                                )
+                                rt.candidate_first_seen.pop(higher.id, None)
+                                await prov.stop_watch()
+                                rt.status.watch_session = None
+                                break
+                        else:
+                            rt.candidate_first_seen.pop(higher.id, None)
 
                 self._schedule_state_broadcast()
                 await self._sleep_interruptible(rt, interval)

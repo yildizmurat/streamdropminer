@@ -1,16 +1,36 @@
 (() => {
   "use strict";
 
+  const i18n = window.SDM_I18N || {
+    LANGUAGES: [{ code: "tr", label: "Türkçe" }],
+    getLang: () => "tr",
+    setLang: () => {},
+    t: (k) => k,
+    applyDom: () => {},
+  };
+  const t = (k, v) => i18n.t(k, v);
+
   const state = {
     snapshot: null,
     campaigns: [],
+    channels: [],
+    subRewardsAll: null,
     logs: [],
     activeTab: "dashboard",
+    modalCampaign: null,
     filters: {
       platform: "all",
       status: "active",
       linkedOnly: false,
       search: "",
+    },
+    channelFilters: {
+      platform: "all",
+      search: "",
+    },
+    subFilters: {
+      matchedOnly: false,
+      showDismissed: false,
     },
     logFilters: {
       platform: "all",
@@ -21,9 +41,25 @@
     openPinBox: {},
     lastAccountsSig: "",
     lastFilterPlatSig: "",
+    themeSynced: false,
+    langSynced: false,
     ws: null,
     wsTimer: null,
   };
+
+  function applyTheme(theme) {
+    const val = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", val);
+    try {
+      localStorage.setItem("sdm_theme", val);
+    } catch {
+      // ignore
+    }
+    const btn = $("btnThemeToggle");
+    if (btn) btn.textContent = val === "light" ? "☾" : "☀";
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", val === "light" ? "#f1f5f9" : "#0b0e14");
+  }
 
   const TIER_LABELS = {
     full: "Tam Destek",
@@ -31,25 +67,27 @@
     watchlist: "Takip Listesi",
   };
 
-  const TAB_TITLES = {
-    dashboard: "Genel Bakış",
-    campaigns: "Kampanyalar & Ödüller",
-    priority: "Öncelik & Oyunlar",
-    accounts: "Hesaplar",
-    settings: "Ayarlar",
-    logs: "Canlı Günlük",
+  const TAB_TITLE_KEYS = {
+    dashboard: "title_dashboard",
+    campaigns: "title_campaigns",
+    queue: "title_queue",
+    channels: "title_channels",
+    subrewards: "title_subrewards",
+    priority: "title_priority",
+    accounts: "title_accounts",
+    settings: "title_settings",
+    logs: "title_logs",
   };
 
-  const STATE_LABELS = {
-    idle: "Hazır",
-    authenticating: "Doğrulanıyor",
-    fetching: "Taranıyor",
-    watching: "İzleniyor",
-    waiting: "Bekleniyor",
-    claiming: "Alınıyor",
-    auth_required: "Giriş Gerekli",
-    error: "Hata",
-  };
+  function tabTitle(tab) {
+    return TAB_TITLE_KEYS[tab] ? t(TAB_TITLE_KEYS[tab]) : tab;
+  }
+
+  function stateLabel(st) {
+    const k = `state_${st}`;
+    const v = t(k);
+    return v === k ? st : v;
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -174,9 +212,9 @@
   }
 
   function switchTab(tab) {
-    if (!TAB_TITLES[tab]) return;
+    if (!TAB_TITLE_KEYS[tab]) return;
     state.activeTab = tab;
-    $("pageTitle").textContent = TAB_TITLES[tab];
+    $("pageTitle").textContent = tabTitle(tab);
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tab === tab);
     });
@@ -185,10 +223,37 @@
     });
     if (tab === "campaigns") {
       loadCampaigns();
+    } else if (tab === "queue") {
+      renderQueue();
+    } else if (tab === "channels") {
+      loadChannels();
+    } else if (tab === "subrewards") {
+      loadSubRewards();
     } else if (tab === "settings") {
       populateSettingsForm(true);
     } else if (tab === "logs") {
       renderLogs();
+    }
+  }
+
+  async function loadChannels() {
+    try {
+      const data = await api("/api/channels");
+      state.channels = data.channels || [];
+      renderChannels();
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+
+  async function loadSubRewards() {
+    try {
+      const inc = state.subFilters.showDismissed ? "true" : "false";
+      const data = await api(`/api/sub-rewards?include_dismissed=${inc}`);
+      state.subRewardsAll = data.sub_rewards || [];
+      renderSubRewards();
+    } catch (err) {
+      toast(err.message, "err");
     }
   }
 
@@ -221,12 +286,26 @@
 
   function renderAll() {
     if (!state.snapshot) return;
+    const cfg = state.snapshot.config || {};
+    if (!state.themeSynced && cfg.theme) {
+      state.themeSynced = true;
+      applyTheme(cfg.theme);
+    }
+    if (!state.langSynced && cfg.language) {
+      state.langSynced = true;
+      i18n.setLang(cfg.language);
+      $("langSelect").value = i18n.getLang();
+      $("pageTitle").textContent = tabTitle(state.activeTab);
+    }
     renderHeaderAndSidebar();
     renderKpis();
     renderDashboardPlatforms();
     renderRecentClaims();
     renderRecentLogs();
     renderCampaigns();
+    renderQueue();
+    renderChannels();
+    renderSubRewards();
     renderPriority();
     renderAccounts();
     populateSettingsForm(false);
@@ -238,6 +317,26 @@
     const platforms = Object.values(snap.platforms || {});
     const totalActive = platforms.reduce((a, p) => a + (p.active_campaigns_count || 0), 0);
     $("navActiveCampaigns").textContent = totalActive;
+
+    const qList = snap.queue || [];
+    const qPending = qList.filter((q) => q.status !== "finished" && q.status !== "stopped").length;
+    $("navQueueCount").textContent = qPending;
+
+    const totalCh = platforms.reduce((a, p) => a + (p.tracked_channels_count || 0), 0);
+    $("navChannelsCount").textContent = totalCh;
+
+    const matchedSubs = Number(snap.sub_rewards_matched_count || 0);
+    const totalSubs = Number(snap.sub_rewards_count || 0);
+    const subBadge = $("navSubRewardsCount");
+    subBadge.textContent = matchedSubs > 0 ? matchedSubs : totalSubs;
+    subBadge.classList.toggle("hidden", totalSubs === 0);
+
+    const showBanner = !!snap.config?.remind_sub_rewards && matchedSubs > 0;
+    const banner = $("subRewardBanner");
+    banner.classList.toggle("hidden", !showBanner);
+    if (showBanner) {
+      $("subBannerDesc").textContent = t("sub_banner_desc", { count: matchedSubs });
+    }
 
     const dots = platforms
       .map((p) => {
@@ -261,11 +360,14 @@
           .map((p) => `<button class="pill ${state.filters.platform === p.platform ? "active" : ""}" data-val="${esc(p.platform)}">${esc(p.display_name)}</button>`)
           .join("");
       const curLogPlat = $("logFilterPlatform").value || "all";
-      $("logFilterPlatform").innerHTML =
+      const platOpts =
         `<option value="all">Tüm Platformlar</option>` +
-        platforms.map((p) => `<option value="${esc(p.platform)}">${esc(p.display_name)}</option>`).join("") +
-        `<option value="system">Sistem</option>`;
+        platforms.map((p) => `<option value="${esc(p.platform)}">${esc(p.display_name)}</option>`).join("");
+      $("logFilterPlatform").innerHTML = platOpts + `<option value="system">Sistem</option>`;
       $("logFilterPlatform").value = curLogPlat;
+      const curChPlat = $("channelsFilterPlat").value || "all";
+      $("channelsFilterPlat").innerHTML = platOpts;
+      $("channelsFilterPlat").value = curChPlat;
     }
 
     const encPill = $("encryptionPill");
@@ -277,10 +379,10 @@
 
     const btnAll = $("btnToggleAll");
     if (snap.any_running) {
-      btnAll.textContent = "Tümünü Durdur";
+      btnAll.textContent = t("btn_stop_all");
       btnAll.className = "btn btn-danger";
     } else {
-      btnAll.textContent = "Tümünü Başlat";
+      btnAll.textContent = t("btn_start_all");
       btnAll.className = "btn btn-primary";
     }
   }
@@ -329,9 +431,10 @@
       const acc = p.account;
       const ws = p.watch_session;
       const platBw = snap.bandwidth.platforms[p.platform];
-      const stateLabel = STATE_LABELS[p.state] || p.state;
+      const sLabel = stateLabel(p.state);
       const fillStyle = `background:${esc(p.accent_color)}`;
       const tierLabel = TIER_LABELS[p.tier] || p.tier || "";
+      const cpInfo = p.channel_points_claimed > 0 ? `<span>🪙 +${p.channel_points_claimed} puan bonusu</span>` : "";
 
       let bodyHtml = "";
       if (ws) {
@@ -350,8 +453,9 @@
             <div class="watch-meta">
               <span>Kanal: <a href="${esc(safeUrl(ws.channel.url))}" target="_blank" rel="noopener">${esc(ws.channel.display_name)}</a></span>
               <span>Sinyal: ${ws.heartbeats_sent}</span>
-              ${ws.manual_override ? `<span>📌 Manuel <button class="btn-link" data-action="auto" data-plat="${esc(p.platform)}">(Otomatiğe dön)</button></span>` : ""}
+              ${ws.manual_override ? `<span>📌 ${ws.queue_item_id ? "Kuyruk" : "Manuel"} <button class="btn-link" data-action="auto" data-plat="${esc(p.platform)}">(Otomatiğe dön)</button></span>` : ""}
               ${blockedInfo}
+              ${cpInfo}
             </div>
             <div class="progress-wrap">
               <div class="progress-label">
@@ -402,7 +506,7 @@
               <strong>${acc.authenticated ? esc(acc.username) : "Bağlı değil"}</strong>
               ${tierLabel ? `<span class="status-chip" style="font-size:10.5px">${esc(tierLabel)}</span>` : ""}
             </div>
-            <span class="status-chip status-${esc(p.state)}">${esc(stateLabel)}</span>
+            <span class="status-chip status-${esc(p.state)}">${esc(sLabel)}</span>
           </div>
           ${bodyHtml}
           ${errHtml}
@@ -478,6 +582,9 @@
     const f = state.filters;
     const q = f.search.trim().toLowerCase();
     const prioSet = new Set((state.snapshot?.config?.priority_games || []).map((g) => g.toLowerCase()));
+    const subGames = new Set(
+      (state.snapshot?.sub_rewards || []).map((s) => String(s.game_name || "").toLowerCase()).filter(Boolean)
+    );
 
     const list = state.campaigns.filter((c) => {
       if (f.platform !== "all" && c.platform !== f.platform) return false;
@@ -533,8 +640,13 @@
         `;
       }).join("");
 
+      const hasSubReward = subGames.has(c.game_name.toLowerCase());
       const watchBtn = c.status === "active" && !c.is_finished
-        ? `<button class="btn btn-primary btn-sm" data-action="watch-camp" data-plat="${esc(c.platform)}" data-cid="${esc(c.id)}">İzle</button>`
+        ? `<button class="btn btn-primary btn-sm" data-action="watch-camp" data-plat="${esc(c.platform)}" data-cid="${esc(c.id)}">${esc(t("btn_watch"))}</button>`
+        : "";
+      const hasChannelList = (c.allowed_channels && c.allowed_channels.length > 0) || (c.allowed_channel_logins && c.allowed_channel_logins.length > 0);
+      const chModalBtn = hasChannelList
+        ? `<button class="btn btn-secondary btn-sm" data-action="camp-channels" data-plat="${esc(c.platform)}" data-cid="${esc(c.id)}">☰ ${esc(t("btn_channels_modal"))}</button>`
         : "";
 
       return `
@@ -545,6 +657,7 @@
               <div class="camp-badges">
                 ${platBadge(c.platform, c.platform)}
                 ${scopeBadge}
+                ${hasSubReward ? `<button type="button" class="status-chip nav-badge-warn" data-jump="subrewards" style="border:none;cursor:pointer;" title="Bu oyun için abonelik ödülü de var">💎 Abonelik</button>` : ""}
                 ${c.is_finished ? `<span class="status-chip status-watching">Tamamlandı</span>` : ""}
               </div>
               <div class="camp-game" title="${esc(c.game_name)}">${esc(c.game_name)}</div>
@@ -556,11 +669,173 @@
           <div class="reward-list">${rewardsHtml}</div>
           <div class="camp-footer">
             <button class="btn btn-secondary btn-sm" data-action="toggle-prio" data-game="${esc(c.game_name)}">${isPrio ? "★ Öncelikli" : "☆ Önceliğe Ekle"}</button>
+            ${chModalBtn}
             ${watchBtn}
           </div>
         </article>
       `;
     }).join("");
+  }
+
+  function renderQueue() {
+    const snap = state.snapshot;
+    if (!snap) return;
+    const running = !!snap.queue_running;
+    $("btnQueueStart").classList.toggle("hidden", running);
+    $("btnQueueStop").classList.toggle("hidden", !running);
+    const list = snap.queue || [];
+    const tbody = $("queueBody");
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-muted">${esc(t("queue_empty"))}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = list.map((q, idx) => {
+      const targetStr = q.target_minutes > 0 ? `${q.target_minutes} dk` : "∞";
+      const av = q.avatar_url ? `<img class="channel-avatar" src="${esc(q.avatar_url)}" alt="" loading="lazy" />` : "";
+      const stText = t(`q_${q.status}`);
+      const isPaused = q.status === "paused" || q.status === "stopped";
+      return `
+        <tr>
+          <td>${platBadge(q.platform, q.platform)}</td>
+          <td>
+            <div class="ch-cell">
+              ${av}
+              <div>
+                <a href="${esc(safeUrl(q.url))}" target="_blank" rel="noopener"><strong>${esc(q.label || q.channel)}</strong></a>
+                ${q.error ? `<div style="font-size:11px;color:var(--warn)">${esc(q.error)}</div>` : ""}
+              </div>
+            </div>
+          </td>
+          <td>
+            <div>${q.elapsed_minutes} / ${targetStr}${q.target_minutes > 0 ? ` (%${q.progress_percent})` : ""}</div>
+            ${q.target_minutes > 0 ? `<div class="progress-bar" style="height:5px;width:110px;margin-top:3px"><div class="progress-fill" style="width:${q.progress_percent}%;background:${esc(platColor(q.platform))}"></div></div>` : ""}
+          </td>
+          <td><span class="q-badge q-badge-${esc(q.status)}">${esc(stText)}</span></td>
+          <td>
+            <div class="row-actions">
+              <button class="btn btn-primary btn-sm" data-q-action="${esc(q.id)}" data-act="start" title="Hemen başlat">▶</button>
+              <button class="btn btn-secondary btn-sm" data-q-action="${esc(q.id)}" data-act="${isPaused ? "resume" : "pause"}" title="${isPaused ? "Devam et" : "Duraklat"}">${isPaused ? "⏯" : "⏸"}</button>
+              <button class="btn btn-secondary btn-sm" data-q-action="${esc(q.id)}" data-act="stop" title="Durdur">■</button>
+              <button class="btn btn-secondary btn-sm" data-q-action="${esc(q.id)}" data-act="reset" title="Sıfırla">↺</button>
+              <button class="btn btn-secondary btn-sm" data-q-move="${esc(q.id)}" data-dir="-1" ${idx === 0 ? "disabled" : ""}>↑</button>
+              <button class="btn btn-secondary btn-sm" data-q-move="${esc(q.id)}" data-dir="1" ${idx === list.length - 1 ? "disabled" : ""}>↓</button>
+              <button class="btn btn-danger-outline btn-sm" data-q-del="${esc(q.id)}" title="Sil">×</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function renderChannels() {
+    if (state.activeTab !== "channels") return;
+    const plat = state.channelFilters.platform;
+    const q = state.channelFilters.search.trim().toLowerCase();
+    const list = (state.channels || []).filter((c) => {
+      if (plat !== "all" && c.platform !== plat) return false;
+      if (q && !(String(c.display_name || "").toLowerCase().includes(q) || String(c.game_name || "").toLowerCase().includes(q) || String(c.login || "").toLowerCase().includes(q))) {
+        return false;
+      }
+      return true;
+    });
+    const tbody = $("channelsBody");
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-muted">${esc(t("channels_empty"))}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = list.slice(0, 150).map((c) => {
+      const av = c.avatar_url ? `<img class="channel-avatar" src="${esc(c.avatar_url)}" alt="" loading="lazy" />` : "";
+      return `
+        <tr>
+          <td>${platBadge(c.platform, c.platform)}</td>
+          <td>
+            <div class="ch-cell">
+              ${av}
+              <div>
+                <a href="${esc(safeUrl(c.url))}" target="_blank" rel="noopener"><strong>${esc(c.display_name || c.login)}</strong></a>
+                <div style="font-size:11px;color:var(--text-dim);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(c.title)}">${esc(c.title)}</div>
+              </div>
+            </div>
+          </td>
+          <td>${esc(c.game_name || "-")}</td>
+          <td>${Number(c.viewers || 0).toLocaleString("tr-TR")}</td>
+          <td>${c.drops_enabled ? `<span class="status-chip status-watching">✓ Drops</span>` : `<span class="status-chip">-</span>`}</td>
+          <td>
+            <div class="row-actions">
+              <button class="btn btn-primary btn-sm" data-ch-watch="${esc(c.login)}" data-plat="${esc(c.platform)}">${esc(t("btn_watch"))}</button>
+              <button class="btn btn-secondary btn-sm" data-ch-queue="${esc(c.login)}" data-plat="${esc(c.platform)}" data-label="${esc(c.display_name || c.login)}">+ Kuyruk</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function renderSubRewards() {
+    if (state.activeTab !== "subrewards") return;
+    const raw = state.subFilters.showDismissed ? (state.subRewardsAll || []) : (state.snapshot?.sub_rewards || []);
+    const list = raw.filter((s) => !state.subFilters.matchedOnly || s.matches_user_game);
+    const grid = $("subRewardsGrid");
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty-muted card" style="grid-column:1/-1">${esc(t("sub_empty"))}</div>`;
+      return;
+    }
+    grid.innerHTML = list.map((s) => {
+      const thumb = s.image_url ? `<img class="sub-card-thumb" src="${esc(s.image_url)}" alt="" loading="lazy" />` : "";
+      const link = safeUrl(s.external_url || s.about_url || "");
+      const rewardsTxt = (s.reward_names || []).length ? `<div class="sub-card-meta"><strong>Ödüller:</strong> ${esc(s.reward_names.join(", "))}</div>` : "";
+      return `
+        <article class="sub-card ${s.matches_user_game ? "matched" : ""}" style="${s.dismissed ? "opacity:0.55" : ""}">
+          <div class="sub-card-head">
+            ${thumb}
+            <div>
+              <div class="camp-badges">
+                ${platBadge(s.platform, s.platform)}
+                <span class="status-chip nav-badge-warn">💎 ${esc(s.rule_label || "Abonelik")}</span>
+                ${s.matches_user_game ? `<span class="status-chip status-watching">${esc(s.match_reason || "Eşleşti")}</span>` : ""}
+              </div>
+              <div style="font-weight:700;margin-top:4px;">${esc(s.game_name)}</div>
+              <div style="font-size:13px;">${esc(s.name)}</div>
+              <div class="sub-card-meta">${esc(formatTimeLeft(s.status === "upcoming" ? s.starts_at : s.ends_at, s.status))}</div>
+            </div>
+          </div>
+          ${s.summary ? `<div class="sub-card-meta">${esc(s.summary)}</div>` : ""}
+          ${rewardsTxt}
+          <div class="sub-card-actions">
+            ${link !== "#" ? `<a class="btn btn-primary btn-sm" href="${esc(link)}" target="_blank" rel="noopener">${esc(t("btn_open_link"))}</a>` : ""}
+            ${!s.dismissed ? `<button class="btn btn-secondary btn-sm" data-sub-dismiss="${esc(s.id)}">${esc(t("btn_dismiss"))}</button>` : ""}
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  function openChannelsModal(camp) {
+    state.modalCampaign = camp;
+    $("channelsModalTitle").textContent = `${camp.game_name} — ${camp.name}`;
+    const defMin = camp.total_remaining_minutes > 0 ? camp.total_remaining_minutes : 120;
+    $("modalQueueMinutes").value = defMin;
+    const previews = (camp.allowed_channels && camp.allowed_channels.length)
+      ? camp.allowed_channels
+      : (camp.allowed_channel_logins || []).map((lg) => ({ login: lg, display_name: lg, avatar_url: null, url: camp.platform === "twitch" ? `https://www.twitch.tv/${lg}` : `https://kick.com/${lg}` }));
+    $("channelsModalBody").innerHTML = previews.length
+      ? previews.map((ch) => `
+          <div class="modal-ch-row">
+            <div class="ch-cell">
+              ${ch.avatar_url ? `<img class="channel-avatar" src="${esc(ch.avatar_url)}" alt="" loading="lazy" />` : ""}
+              <div>
+                <a href="${esc(safeUrl(ch.url))}" target="_blank" rel="noopener"><strong>${esc(ch.display_name || ch.login)}</strong></a>
+                <div style="font-size:11px;color:var(--text-dim)">@${esc(ch.login)}</div>
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-secondary btn-sm" data-modal-watch-ch="${esc(ch.login)}">${esc(t("btn_watch"))}</button>
+              <button class="btn btn-primary btn-sm" data-modal-add-ch="${esc(ch.login)}">+ Kuyruk</button>
+            </div>
+          </div>
+        `).join("")
+      : `<div class="empty-muted">Özel kanal listesi yok.</div>`;
+    $("channelsModal").classList.remove("hidden");
   }
 
   function renderPriority() {
@@ -665,6 +940,27 @@
               <div><button type="submit" class="btn btn-primary btn-sm">Bağlan</button></div>
             </form>
           </details>
+          <details class="manual-box">
+            <summary>${esc(t("import_browser"))} / ${esc(t("import_cookies_txt"))}</summary>
+            <div class="import-row">
+              <select class="input input-sm" id="browserSel-${esc(p.platform)}" style="width:120px">
+                <option value="auto">Otomatik</option>
+                <option value="chrome">Chrome</option>
+                <option value="edge">Edge</option>
+                <option value="firefox">Firefox</option>
+                <option value="brave">Brave</option>
+                <option value="opera">Opera</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" data-import-browser="${esc(p.platform)}">${esc(t("import_browser"))}</button>
+            </div>
+            <small style="display:block;margin:4px 0 8px;">Yerel tarayıcıdan çerez çekmek için isteğe bağlı <code>browser-cookie3</code> gerekir.</small>
+            <form data-import-txt-form="${esc(p.platform)}" class="field-col">
+              <label>Netscape <code>cookies.txt</code> veya JSON yapıştırın / dosya seçin:</label>
+              <input type="file" accept=".txt,.json" data-import-file="${esc(p.platform)}" class="input input-sm" style="width:100%" />
+              <textarea class="input" name="content" rows="3" placeholder="# Netscape HTTP Cookie File ... veya [{&quot;name&quot;:&quot;...&quot;,&quot;value&quot;:&quot;...&quot;}]"></textarea>
+              <div><button type="submit" class="btn btn-primary btn-sm">İçe Aktar ve Bağlan</button></div>
+            </form>
+          </details>
         </div>
       `;
     }).join("");
@@ -679,17 +975,37 @@
     $("cfgSkipUnlinked").checked = !!cfg.skip_unlinked_campaigns;
     $("cfgBadgesEmotes").checked = !!cfg.include_badges_emotes;
     $("cfgAutoStart").checked = !!cfg.auto_start_mining;
+    $("cfgAutoClaimPoints").checked = cfg.auto_claim_channel_points !== false;
+    $("cfgPreempt").checked = cfg.preempt_higher_priority !== false;
+    $("cfgAvailDropsCheck").checked = !!cfg.available_drops_check;
+    $("cfgOnlineDelay").value = cfg.online_delay_seconds ?? 120;
+    $("cfgConnQuality").value = cfg.connection_quality ?? 1;
+    $("cfgBroadcasterLangs").value = (cfg.broadcaster_languages || []).join(", ");
     $("cfgRefreshMin").value = cfg.refresh_interval_minutes;
     $("cfgProgressSec").value = cfg.progress_poll_seconds;
     $("cfgStallMin").value = cfg.stall_rotate_minutes;
     $("cfgTwitchMode").value = cfg.twitch_watch_mode;
     $("cfgTwitchInterval").value = cfg.twitch_watch_interval_seconds;
     $("cfgKickMode").value = cfg.kick_watch_mode;
+    $("cfgKickDropScope").value = cfg.kick_drop_scope || "all";
     $("cfgKickBrowserMedia").value = cfg.kick_browser_media_mode;
+    $("cfgKickEnforceMute").checked = cfg.kick_browser_enforce_mute !== false;
+    $("cfgKickHidePlayer").checked = cfg.kick_browser_hide_player !== false;
+    $("cfgKickMiniPlayer").checked = !!cfg.kick_browser_mini_player;
+    $("cfgKickPersistentProfile").checked = cfg.kick_browser_persistent_profile !== false;
     $("cfgKickInterval").value = cfg.kick_heartbeat_interval_seconds;
     $("cfgRefBitrate").value = String(Math.round(Number(cfg.reference_bitrate_mbps || 6)));
     $("cfgDesktopNotif").checked = !!cfg.desktop_notifications;
     $("cfgDiscordWebhook").value = cfg.discord_webhook_url || "";
+    $("cfgTelegramToken").value = cfg.telegram_bot_token || "";
+    $("cfgTelegramChat").value = cfg.telegram_chat_id || "";
+    $("cfgRemindSubRewards").checked = cfg.remind_sub_rewards !== false;
+    $("cfgRemindSubAll").checked = !!cfg.remind_sub_rewards_all_games;
+    $("cfgAutostartOs").checked = !!cfg.autostart_os;
+    $("cfgAutostartTray").checked = !!cfg.autostart_tray;
+    $("cfgProxyUrl").value = cfg.proxy_url || "";
+    $("cfgLogLevel").value = cfg.log_level || "INFO";
+    $("cfgLogToFile").checked = !!cfg.log_to_file;
     $("cfgSteamIds").value = (cfg.steam_watch_ids || []).join("\n");
     $("cfgYoutubeChannels").value = (cfg.youtube_watch_channels || []).join("\n");
     $("cfgSoopChannels").value = (cfg.soop_watch_channels || []).join(", ");
@@ -764,6 +1080,8 @@
         renderKpis();
         renderDashboardPlatforms();
         renderRecentClaims();
+        renderQueue();
+        renderSubRewards();
         renderAccounts();
         if (state.activeTab === "priority") renderPriority();
         if (shouldReloadCampaigns) loadCampaigns();
@@ -837,6 +1155,9 @@
           await api(`/api/miner/${plat}/watch`, { method: "POST", body: JSON.stringify({ campaign_id: actBtn.dataset.cid }) });
           toast("Kampanya izleme kuyruğuna alındı.", "ok");
           switchTab("dashboard");
+        } else if (action === "camp-channels") {
+          const camp = state.campaigns.find((c) => c.platform === plat && c.id === actBtn.dataset.cid);
+          if (camp) openChannelsModal(camp);
         } else if (action === "claim") {
           actBtn.disabled = true;
           const r = await api("/api/rewards/claim", {
@@ -944,6 +1265,120 @@
         cur.push(handle);
         $("cfgYoutubeChannels").value = cur.join("\n");
       }
+      return;
+    }
+
+    const impBrowser = ev.target.closest("[data-import-browser]");
+    if (impBrowser) {
+      const plat = impBrowser.dataset.importBrowser;
+      const browser = $(`browserSel-${plat}`)?.value || "auto";
+      impBrowser.disabled = true;
+      try {
+        const res = await api(`/api/auth/${plat}/import-browser`, { method: "POST", body: JSON.stringify({ browser }) });
+        toast(`${plat} bağlandı: ${res.account.username}`, "ok");
+        await loadCampaigns();
+      } catch (err) {
+        toast(err.message, "err");
+      } finally {
+        impBrowser.disabled = false;
+      }
+      return;
+    }
+
+    const qAct = ev.target.closest("[data-q-action]");
+    if (qAct) {
+      try {
+        await api(`/api/queue/${qAct.dataset.qAction}/action`, { method: "POST", body: JSON.stringify({ action: qAct.dataset.act }) });
+        toast("Kuyruk güncellendi.", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const qMove = ev.target.closest("[data-q-move]");
+    if (qMove) {
+      await api(`/api/queue/${qMove.dataset.qMove}/move`, { method: "POST", body: JSON.stringify({ direction: Number(qMove.dataset.dir) }) }).catch(() => {});
+      return;
+    }
+
+    const qDel = ev.target.closest("[data-q-del]");
+    if (qDel) {
+      await api(`/api/queue/${qDel.dataset.qDel}`, { method: "DELETE" }).catch((e) => toast(e.message, "err"));
+      return;
+    }
+
+    const chWatch = ev.target.closest("[data-ch-watch]");
+    if (chWatch) {
+      try {
+        await api(`/api/miner/${chWatch.dataset.plat}/watch`, { method: "POST", body: JSON.stringify({ channel_login: chWatch.dataset.chWatch }) });
+        toast(`${chWatch.dataset.chWatch} izlemeye alındı.`, "ok");
+        switchTab("dashboard");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const chQueue = ev.target.closest("[data-ch-queue]");
+    if (chQueue) {
+      try {
+        await api("/api/queue", {
+          method: "POST",
+          body: JSON.stringify({ platform: chQueue.dataset.plat, target: chQueue.dataset.chQueue, label: chQueue.dataset.label || "", target_minutes: 120 }),
+        });
+        toast(`${chQueue.dataset.chQueue} kuyruğa eklendi.`, "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const subDis = ev.target.closest("[data-sub-dismiss]");
+    if (subDis) {
+      try {
+        await api(`/api/sub-rewards/${encodeURIComponent(subDis.dataset.subDismiss)}/dismiss`, { method: "POST" });
+        toast("Hatırlatma gizlendi.");
+        if (state.subFilters.showDismissed) await loadSubRewards();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const mAdd = ev.target.closest("[data-modal-add-ch]");
+    if (mAdd && state.modalCampaign) {
+      try {
+        await api("/api/queue/add-campaign", {
+          method: "POST",
+          body: JSON.stringify({
+            platform: state.modalCampaign.platform,
+            campaign_id: state.modalCampaign.id,
+            channel_login: mAdd.dataset.modalAddCh,
+            target_minutes: Number($("modalQueueMinutes").value || 0),
+          }),
+        });
+        toast(`${mAdd.dataset.modalAddCh} kuyruğa eklendi.`, "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const mWatch = ev.target.closest("[data-modal-watch-ch]");
+    if (mWatch && state.modalCampaign) {
+      try {
+        await api(`/api/miner/${state.modalCampaign.platform}/watch`, {
+          method: "POST",
+          body: JSON.stringify({ campaign_id: state.modalCampaign.id, channel_login: mWatch.dataset.modalWatchCh }),
+        });
+        $("channelsModal").classList.add("hidden");
+        toast(`${mWatch.dataset.modalWatchCh} izleniyor.`, "ok");
+        switchTab("dashboard");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
     }
   });
 
@@ -977,6 +1412,47 @@
         authForm.reset();
         toast(`${plat} bağlantısı başarılı: ${res.account.username}`, "ok");
         await loadCampaigns();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const impTxtForm = ev.target.closest("[data-import-txt-form]");
+    if (impTxtForm) {
+      ev.preventDefault();
+      const plat = impTxtForm.dataset.importTxtForm;
+      const content = String(new FormData(impTxtForm).get("content") || "").trim();
+      if (!content) {
+        toast("Önce cookies.txt veya JSON içeriği yapıştırın.", "err");
+        return;
+      }
+      try {
+        const res = await api(`/api/auth/${plat}/import-cookies-txt`, { method: "POST", body: JSON.stringify({ content }) });
+        impTxtForm.reset();
+        toast(`${plat} bağlandı: ${res.account.username}`, "ok");
+        await loadCampaigns();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    if (ev.target.id === "formAddQueue") {
+      ev.preventDefault();
+      const target = $("queueTarget").value.trim();
+      if (!target) return;
+      try {
+        await api("/api/queue", {
+          method: "POST",
+          body: JSON.stringify({
+            platform: $("queuePlatform").value,
+            target,
+            target_minutes: Number($("queueMinutes").value || 0),
+          }),
+        });
+        $("queueTarget").value = "";
+        toast("Kuyruğa eklendi.", "ok");
       } catch (err) {
         toast(err.message, "err");
       }
@@ -1017,17 +1493,37 @@
         skip_unlinked_campaigns: $("cfgSkipUnlinked").checked,
         include_badges_emotes: $("cfgBadgesEmotes").checked,
         auto_start_mining: $("cfgAutoStart").checked,
+        auto_claim_channel_points: $("cfgAutoClaimPoints").checked,
+        preempt_higher_priority: $("cfgPreempt").checked,
+        available_drops_check: $("cfgAvailDropsCheck").checked,
+        online_delay_seconds: Number($("cfgOnlineDelay").value),
+        connection_quality: Number($("cfgConnQuality").value),
+        broadcaster_languages: splitList($("cfgBroadcasterLangs").value).map((x) => x.toUpperCase()),
         refresh_interval_minutes: Number($("cfgRefreshMin").value),
         progress_poll_seconds: Number($("cfgProgressSec").value),
         stall_rotate_minutes: Number($("cfgStallMin").value),
         twitch_watch_mode: $("cfgTwitchMode").value,
         twitch_watch_interval_seconds: Number($("cfgTwitchInterval").value),
         kick_watch_mode: $("cfgKickMode").value,
+        kick_drop_scope: $("cfgKickDropScope").value,
         kick_browser_media_mode: $("cfgKickBrowserMedia").value,
+        kick_browser_enforce_mute: $("cfgKickEnforceMute").checked,
+        kick_browser_hide_player: $("cfgKickHidePlayer").checked,
+        kick_browser_mini_player: $("cfgKickMiniPlayer").checked,
+        kick_browser_persistent_profile: $("cfgKickPersistentProfile").checked,
         kick_heartbeat_interval_seconds: Number($("cfgKickInterval").value),
         reference_bitrate_mbps: Number($("cfgRefBitrate").value),
         desktop_notifications: $("cfgDesktopNotif").checked,
         discord_webhook_url: $("cfgDiscordWebhook").value.trim(),
+        telegram_bot_token: $("cfgTelegramToken").value.trim(),
+        telegram_chat_id: $("cfgTelegramChat").value.trim(),
+        remind_sub_rewards: $("cfgRemindSubRewards").checked,
+        remind_sub_rewards_all_games: $("cfgRemindSubAll").checked,
+        autostart_os: $("cfgAutostartOs").checked,
+        autostart_tray: $("cfgAutostartTray").checked,
+        proxy_url: $("cfgProxyUrl").value.trim(),
+        log_level: $("cfgLogLevel").value,
+        log_to_file: $("cfgLogToFile").checked,
         steam_watch_ids: splitList($("cfgSteamIds").value),
         youtube_watch_channels: splitList($("cfgYoutubeChannels").value),
         soop_watch_channels: splitList($("cfgSoopChannels").value),
@@ -1108,6 +1604,8 @@
         method: "PUT",
         body: JSON.stringify({
           discord_webhook_url: $("cfgDiscordWebhook").value.trim(),
+          telegram_bot_token: $("cfgTelegramToken").value.trim(),
+          telegram_chat_id: $("cfgTelegramChat").value.trim(),
           desktop_notifications: $("cfgDesktopNotif").checked,
         }),
       });
@@ -1155,11 +1653,111 @@
     }
   });
 
+  document.addEventListener("change", (ev) => {
+    const fileInp = ev.target.closest?.("[data-import-file]");
+    if (fileInp && fileInp.files && fileInp.files[0]) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const form = fileInp.closest("form");
+        const ta = form?.querySelector('textarea[name="content"]');
+        if (ta) ta.value = String(reader.result || "");
+      };
+      reader.readAsText(fileInp.files[0]);
+    }
+  });
+
+  $("btnThemeToggle").addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    const next = cur === "light" ? "dark" : "light";
+    applyTheme(next);
+    if (state.snapshot) saveConfigPartial({ theme: next }, next === "light" ? "Açık tema aktif." : "Koyu tema aktif.");
+  });
+
+  $("langSelect").addEventListener("change", (ev) => {
+    const code = ev.target.value;
+    i18n.setLang(code);
+    $("pageTitle").textContent = tabTitle(state.activeTab);
+    renderHeaderAndSidebar();
+    renderDashboardPlatforms();
+    renderQueue();
+    renderSubRewards();
+    state.lastAccountsSig = "";
+    renderAccounts();
+    if (state.snapshot) saveConfigPartial({ language: i18n.getLang() }, "Dil güncellendi.");
+  });
+
+  $("btnQueueStart").addEventListener("click", async () => {
+    try {
+      const res = await api("/api/queue/start", { method: "POST", body: JSON.stringify({}) });
+      const ok = Object.values(res.results || {}).includes("baslatildi");
+      toast(ok ? "Kuyruk başlatıldı." : "Başlatılacak bağlı hesap/öğe yok.", ok ? "ok" : "err");
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  $("btnQueueStop").addEventListener("click", async () => {
+    await api("/api/queue/stop", { method: "POST", body: JSON.stringify({}) }).catch(() => {});
+    toast("Kuyruk durduruldu.");
+  });
+
+  $("channelsFilterPlat").addEventListener("change", (ev) => {
+    state.channelFilters.platform = ev.target.value;
+    renderChannels();
+  });
+  $("channelsSearch").addEventListener("input", (ev) => {
+    state.channelFilters.search = ev.target.value;
+    renderChannels();
+  });
+  $("btnReloadChannels").addEventListener("click", () => loadChannels());
+
+  $("subFilterMatchedOnly").addEventListener("change", (ev) => {
+    state.subFilters.matchedOnly = ev.target.checked;
+    renderSubRewards();
+  });
+  $("subFilterShowDismissed").addEventListener("change", (ev) => {
+    state.subFilters.showDismissed = ev.target.checked;
+    loadSubRewards();
+  });
+  $("btnResetSubRewards").addEventListener("click", async () => {
+    await api("/api/sub-rewards/reset", { method: "POST" }).catch(() => {});
+    toast("Gizlenen abonelik hatırlatmaları sıfırlandı.", "ok");
+    await loadSubRewards();
+  });
+
+  $("btnCloseChannelsModal").addEventListener("click", () => $("channelsModal").classList.add("hidden"));
+  $("channelsModal").addEventListener("click", (ev) => {
+    if (ev.target === $("channelsModal")) $("channelsModal").classList.add("hidden");
+  });
+  $("btnModalAddAll").addEventListener("click", async () => {
+    if (!state.modalCampaign) return;
+    try {
+      const res = await api("/api/queue/add-campaign", {
+        method: "POST",
+        body: JSON.stringify({
+          platform: state.modalCampaign.platform,
+          campaign_id: state.modalCampaign.id,
+          target_minutes: Number($("modalQueueMinutes").value || 0),
+        }),
+      });
+      toast(`${res.count} kanal kuyruğa eklendi.`, "ok");
+      $("channelsModal").classList.add("hidden");
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  $("btnDownloadDump").addEventListener("click", () => {
+    window.open("/api/debug/dump", "_blank", "noopener");
+  });
+
   $("btnPanelLogout").addEventListener("click", async () => {
     disconnectWebSocket();
     await api("/api/panel-auth/logout", { method: "POST" }).catch(() => {});
     state.snapshot = null;
     state.campaigns = [];
+    state.channels = [];
+    state.subRewardsAll = null;
     state.logs = [];
     state.lastAccountsSig = "";
     state.settingsLoaded = false;
@@ -1182,6 +1780,12 @@
   }
 
   async function boot() {
+    applyTheme(localStorage.getItem("sdm_theme") || "dark");
+    const langSel = $("langSelect");
+    langSel.innerHTML = i18n.LANGUAGES.map((l) => `<option value="${esc(l.code)}">${esc(l.label)}</option>`).join("");
+    langSel.value = i18n.getLang();
+    i18n.applyDom();
+    $("pageTitle").textContent = tabTitle(state.activeTab);
     try {
       const auth = await api("/api/panel-auth/status");
       if (auth.enabled && !auth.authenticated) {

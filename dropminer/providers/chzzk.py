@@ -13,6 +13,7 @@ from ..models import (
     DropReward,
     LiveChannel,
     PlatformAccount,
+    SubRewardReminder,
     iso_now,
 )
 from .base import AuthRequiredError, PlatformProvider, ProviderError
@@ -208,10 +209,17 @@ class ChzzkProvider(PlatformProvider):
             status = CampaignStatus.ACTIVE
 
         rewards: list[DropReward] = []
+        non_time_names: list[str] = []
+        non_time_conds: list[str] = []
         for r in raw.get("rewardList") or []:
             if not isinstance(r, dict) or r.get("rewardNo") is None:
                 continue
+            cond = str(r.get("conditionType") or "TIME_BASED").upper()
             mins = int(r.get("conditionForMinutes") or 0)
+            if cond != "TIME_BASED":
+                non_time_names.append(str(r.get("title") or f"Ödül #{r['rewardNo']}"))
+                non_time_conds.append(cond)
+                continue
             if mins <= 0:
                 continue
             rewards.append(
@@ -226,12 +234,30 @@ class ChzzkProvider(PlatformProvider):
                     is_claimed=False,
                 )
             )
-        if not rewards:
-            return None
-
         cat_type = str(raw.get("categoryType") or cat_meta.get("categoryType") or "GAME")
         cat_id = str(raw.get("categoryId") or cat_meta.get("categoryId") or "")
         game_name = str(raw.get("categoryValue") or cat_meta.get("categoryValue") or cat_id or "CHZZK")
+        if non_time_names and status != CampaignStatus.EXPIRED:
+            cond_label = ", ".join(dict.fromkeys(non_time_conds))
+            self.last_sub_rewards.append(
+                SubRewardReminder(
+                    id=f"chzzk:{cno}",
+                    platform=self.name,
+                    name=str(raw.get("title") or game_name),
+                    game_name=game_name,
+                    summary=f"Koşul türü: {cond_label}",
+                    image_url=raw.get("imageUrl") or cat_meta.get("posterImageUrl") or None,
+                    rule_type="subscribe" if "SUB" in cond_label else "other",
+                    rule_label=cond_label,
+                    reward_names=non_time_names,
+                    status=status,
+                    starts_at=starts_dt.isoformat() if starts_dt else None,
+                    ends_at=ends_dt.isoformat() if ends_dt else None,
+                    external_url=raw.get("pcLinkUrl") or "https://chzzk.naver.com/drops",
+                )
+            )
+        if not rewards:
+            return None
         return DropCampaign(
             id=str(cno),
             platform=self.name,
@@ -271,6 +297,7 @@ class ChzzkProvider(PlatformProvider):
         sem = asyncio.Semaphore(6)
         now = datetime.now(timezone.utc)
         campaigns: list[DropCampaign] = []
+        self.last_sub_rewards = []
 
         async def _load_one(no: int, meta: dict[str, Any]) -> None:
             async with sem:

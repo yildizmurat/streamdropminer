@@ -87,13 +87,17 @@ def run_desktop(
     on_quit: Callable[[], None],
     get_tooltip: Callable[[], str],
     register_notifier: Callable[[Callable[[str, str], None]], None],
+    get_state: Callable[[], str] | None = None,
+    start_minimized: bool = False,
 ) -> None:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("streamdropminer")
     has_tray = QSystemTrayIcon.isSystemTrayAvailable()
     app.setQuitOnLastWindowClosed(not has_tray)
 
-    icon = _build_tray_icon()
+    icons = {k: _build_tray_icon(k) for k in ("idle", "active", "fetching", "error")}
+    icon = icons["idle"]
+    last_state = ["idle"]
     app.setWindowIcon(icon)
     tray = QSystemTrayIcon(icon, app)
     tray.setToolTip("streamdropminer — Hazır")
@@ -159,10 +163,21 @@ def run_desktop(
     bridge.notify_signal.connect(lambda title, msg: tray.showMessage(title, msg, icon, 6000))
     register_notifier(lambda title, msg: bridge.notify_signal.emit(title, msg))
 
+    def _refresh_tray() -> None:
+        tray.setToolTip(get_tooltip()[:120])
+        if get_state is not None:
+            st = get_state()
+            if st != last_state[0] and st in icons:
+                last_state[0] = st
+                tray.setIcon(icons[st])
+
     timer = QTimer()
-    timer.timeout.connect(lambda: tray.setToolTip(get_tooltip()[:120]))
+    timer.timeout.connect(_refresh_tray)
     timer.start(4000)
 
     tray.show()
-    win.show()
+    if start_minimized and has_tray:
+        win.hide()
+    else:
+        win.show()
     app.exec()

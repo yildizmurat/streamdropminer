@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .models import AppConfig, ClaimedRecord
+from .models import AppConfig, ClaimedRecord, QueueItem
 
 if getattr(sys, "frozen", False):
     PROJECT_ROOT = Path(sys.executable).resolve().parent
@@ -129,6 +129,9 @@ class LocalStore:
         self.sessions_path = self.data_dir / "sessions.dat"
         self.stats_path = self.data_dir / "stats.json"
         self.history_path = self.data_dir / "claimed_history.json"
+        self.queue_path = self.data_dir / "queue.json"
+        self.sub_rewards_state_path = self.data_dir / "sub_rewards_state.json"
+        self.log_path = self.data_dir / "streamdropminer.log"
         self.sessions_encrypted = False
 
     def load_config(self) -> AppConfig:
@@ -221,4 +224,51 @@ class LocalStore:
         _atomic_write_text(
             self.history_path,
             json.dumps([i.model_dump(mode="json") for i in items[-200:]], indent=2, ensure_ascii=False),
+        )
+
+    def load_queue(self) -> list[QueueItem]:
+        if not self.queue_path.exists():
+            return []
+        try:
+            raw = json.loads(self.queue_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, list):
+                return []
+            items: list[QueueItem] = []
+            for row in raw:
+                item = QueueItem.model_validate(row)
+                # Önceki oturumda 'live' kalan öğeleri yeniden başlatıldığında sıraya geri al
+                if item.status == "live":
+                    item.status = "queued"
+                items.append(item)
+            return items
+        except Exception:
+            return []
+
+    def save_queue(self, items: list[QueueItem]) -> None:
+        _atomic_write_text(
+            self.queue_path,
+            json.dumps([i.model_dump(mode="json") for i in items], indent=2, ensure_ascii=False),
+        )
+
+    def load_sub_rewards_state(self) -> dict[str, list[str]]:
+        if not self.sub_rewards_state_path.exists():
+            return {"seen": [], "dismissed": []}
+        try:
+            raw = json.loads(self.sub_rewards_state_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                seen = [str(x) for x in raw.get("seen") or []][-1000:]
+                dismissed = [str(x) for x in raw.get("dismissed") or []][-1000:]
+                return {"seen": seen, "dismissed": dismissed}
+        except Exception:
+            pass
+        return {"seen": [], "dismissed": []}
+
+    def save_sub_rewards_state(self, seen: set[str], dismissed: set[str]) -> None:
+        _atomic_write_text(
+            self.sub_rewards_state_path,
+            json.dumps(
+                {"seen": sorted(seen)[-1000:], "dismissed": sorted(dismissed)[-1000:]},
+                indent=2,
+                ensure_ascii=False,
+            ),
         )

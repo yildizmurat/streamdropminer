@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "streamdropminer Companion",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Twitch, Kick, CHZZK, SOOP, Steam ve YouTube oturumlarını tek tıkla streamdropminer sunucunuza (PC / Raspberry Pi) aktarın, drop durumunu izleyin ve tarayıcıda ödülleri otomatik alın.",
   "browser_specific_settings": {
     "gecko": {

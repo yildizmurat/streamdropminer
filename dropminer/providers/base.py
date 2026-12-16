@@ -4,6 +4,7 @@ import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,6 +16,7 @@ from ..models import (
     DropReward,
     LiveChannel,
     PlatformAccount,
+    SubRewardReminder,
 )
 
 LogFn = Callable[[str, str, str], None]  # (level, platform, message)
@@ -119,7 +121,10 @@ class PlatformProvider(ABC):
         self.session_data: dict[str, Any] = dict(initial_session or {})
         self.account = PlatformAccount(platform=self.name)
         self._client: httpx.AsyncClient | None = None
+        self._client_proxy: str = ""
         self.blocked_media_requests: int = 0
+        self.last_sub_rewards: list[SubRewardReminder] = []
+        self.data_dir: Path | None = None
 
     @property
     def config(self) -> AppConfig:
@@ -132,12 +137,28 @@ class PlatformProvider(ABC):
         self._save_session_fn(self.name, self.session_data)
 
     def get_client(self) -> httpx.AsyncClient:
+        desired_proxy = str(getattr(self.config, "proxy_url", "") or "").strip()
+        if self._client is not None and not self._client.is_closed and self._client_proxy != desired_proxy:
+            # Eski istemciyi kapatıp yeni proxy ile oluştur
+            old = self._client
+            self._client = None
+            try:
+                import asyncio
+
+                loop = asyncio.get_running_loop()
+                loop.create_task(old.aclose())
+            except RuntimeError:
+                pass
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(
-                timeout=httpx.Timeout(15.0, connect=10.0),
-                follow_redirects=True,
-                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
-            )
+            kwargs: dict[str, Any] = {
+                "timeout": httpx.Timeout(15.0, connect=10.0),
+                "follow_redirects": True,
+                "limits": httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            }
+            if desired_proxy:
+                kwargs["proxy"] = desired_proxy
+            self._client = httpx.AsyncClient(**kwargs)
+            self._client_proxy = desired_proxy
         return self._client
 
     async def http_request(
@@ -255,6 +276,10 @@ class PlatformProvider(ABC):
     @abstractmethod
     async def claim_reward(self, campaign: DropCampaign, reward: DropReward) -> tuple[bool, str]:
         """Hazır bir ödülü talep eder."""
+
+    async def check_and_claim_channel_points(self, channel: LiveChannel) -> int:
+        """Varsa izlenen kanaldaki bonus kanal puanını talep eder; alınan adet döner."""
+        return 0
 
     async def close(self) -> None:
         await self.stop_watch()

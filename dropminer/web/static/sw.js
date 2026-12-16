@@ -1,5 +1,5 @@
-const CACHE_NAME = "sdm-shell-v2";
-const SHELL_ASSETS = ["/", "/static/styles.css", "/static/app.js", "/static/icon-192.png", "/manifest.webmanifest"];
+const CACHE_NAME = "sdm-shell-v3";
+const SHELL_ASSETS = ["/", "/static/styles.css", "/static/i18n.js", "/static/app.js", "/static/icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

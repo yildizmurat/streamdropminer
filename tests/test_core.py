@@ -12,16 +12,22 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from dropminer.autostart import InstanceLock
 from dropminer.bandwidth import BandwidthTracker
+from dropminer.cookies_io import cookies_to_login_payload, parse_netscape_cookies
 from dropminer.desktop import build_helper_cmd
-from dropminer.engine import MinerEngine, select_candidate_campaigns
+from dropminer.engine import MinerEngine, parse_queue_target, select_candidate_campaigns
 from dropminer.env_config import load_runtime_env
 from dropminer.models import (
     AppConfig,
     CampaignStatus,
+    ChannelPreview,
     DropCampaign,
     DropReward,
+    KickDropScope,
+    LiveChannel,
     PriorityMode,
+    SubRewardReminder,
 )
 from dropminer.providers.base import AuthRequiredError, looks_like_challenge
 from dropminer.providers.chzzk import ChzzkProvider
@@ -483,6 +489,282 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(cmd[1:], ["--_internal-login", "--platform", "twitch"])
             cmd2 = build_helper_cmd("kick_worker", ["--config-file", "x.json"])
             self.assertEqual(cmd2[1:], ["--_internal-kick-worker", "--config-file", "x.json"])
+
+    def test_sub_rewards_parsing_matching_and_dedup(self) -> None:
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        bt = BandwidthTracker()
+        tw = TwitchProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        rw = tw._parse_reward_campaign(
+            {
+                "id": "sas-1",
+                "name": "Support Rust Streamers",
+                "brand": "Facepunch",
+                "summary": "Gift 2 subs to unlock the skin.",
+                "status": "ACTIVE",
+                "startsAt": (now - timedelta(hours=1)).isoformat(),
+                "endsAt": (now + timedelta(days=2)).isoformat(),
+                "game": {"id": "1", "displayName": "Rust"},
+                "unlockRequirements": {"subsGoal": 2},
+                "rewards": [{"name": "Golden AK"}],
+                "externalURL": "https://twitch.tv/drops/campaigns",
+            },
+            now,
+        )
+        self.assertIsNotNone(rw)
+        assert rw is not None
+        self.assertEqual(rw.id, "twitch:sas-1")
+        self.assertEqual(rw.required_subs, 2)
+        self.assertEqual(rw.rule_type, "gift_sub")
+        self.assertEqual(rw.reward_names, ["Golden AK"])
+
+        # Süresi dolmuş kampanya dönmemeli
+        self.assertIsNone(
+            tw._parse_reward_campaign(
+                {"id": "old", "name": "Old", "endsAt": (now - timedelta(hours=1)).isoformat()},
+                now,
+            )
+        )
+
+        # Kick abonelik kuralı (rule.id=2) normal izleme kampanyası olmamalı
+        kp = KickProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        raw_sub = {
+            "id": "ksub-1",
+            "name": "Valorant Sub Drop",
+            "status": "active",
+            "rule": {"id": 2, "name": "Gift 2 subscriptions"},
+            "ends_at": (now + timedelta(days=3)).isoformat(),
+            "category": {"id": 5, "name": "VALORANT"},
+            "rewards": [{"id": "kr1", "name": "Buddy", "required_units": 2}],
+        }
+        self.assertIsNone(kp._parse_campaign(raw_sub, now))
+        k_sub = kp._parse_sub_reward(raw_sub, now)
+        self.assertIsNotNone(k_sub)
+        assert k_sub is not None
+        self.assertEqual(k_sub.rule_type, "gift_sub")
+        self.assertEqual(k_sub.required_subs, 2)
+
+        # CHZZK TIME_BASED olmayan ödül
+        cz = ChzzkProvider(config_getter=AppConfig, bandwidth=bt, log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        cz.last_sub_rewards = []
+        cz_camp = cz._parse_campaign(
+            {
+                "campaignNo": 99,
+                "title": "Sub Event",
+                "state": "OPEN",
+                "categoryValue": "Rust",
+                "endDate": (now + timedelta(days=1)).isoformat(),
+                "rewardList": [{"rewardNo": 1, "title": "Sub Box", "conditionType": "SUBSCRIPTION", "conditionForMinutes": 0}],
+            },
+            {},
+            now,
+        )
+        self.assertIsNone(cz_camp)
+        self.assertEqual(len(cz.last_sub_rewards), 1)
+        self.assertEqual(cz.last_sub_rewards[0].rule_type, "subscribe")
+
+        # Motor eşleştirme, tekilleştirme ve gizleme
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = MinerEngine(store=LocalStore(Path(tmp)))
+            engine.config.priority_games = ["Rust"]
+            engine._runtimes["twitch"].sub_rewards = [
+                rw,
+                SubRewardReminder(id="twitch:other", platform="twitch", name="Other", game_name="UnrelatedGame"),
+            ]
+            sent_titles: list[str] = []
+
+            async def _fake_notify(**kwargs):
+                sent_titles.append(str(kwargs.get("title", "")))
+                return True, None
+
+            with patch.object(engine.notifier, "notify", side_effect=_fake_notify):
+                n1 = asyncio.run(engine._notify_new_sub_rewards())
+                n2 = asyncio.run(engine._notify_new_sub_rewards())
+            self.assertEqual(n1, 1)
+            self.assertEqual(n2, 0)
+            self.assertEqual(len(sent_titles), 1)
+            self.assertIn("Rust", sent_titles[0])
+
+            engine.dismiss_sub_reward("twitch:sas-1")
+            visible_ids = [s["id"] for s in engine.get_sub_rewards()]
+            self.assertNotIn("twitch:sas-1", visible_ids)
+            all_ids = [s["id"] for s in engine.get_sub_rewards(include_dismissed=True)]
+            self.assertIn("twitch:sas-1", all_ids)
+            engine.reset_sub_rewards()
+            self.assertIn("twitch:sas-1", [s["id"] for s in engine.get_sub_rewards()])
+
+    def test_queue_and_parse_targets(self) -> None:
+        self.assertEqual(parse_queue_target("https://kick.com/Sinks")[:2], ("kick", "sinks"))
+        self.assertEqual(parse_queue_target("https://www.twitch.tv/Shroud")[:2], ("twitch", "shroud"))
+        self.assertEqual(parse_queue_target("https://youtu.be/abc123XYZ")[:2], ("youtube", "watch?v=abc123XYZ"))
+        self.assertEqual(parse_queue_target("mychan", "twitch")[:2], ("twitch", "mychan"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = LocalStore(Path(tmp))
+            engine = MinerEngine(store=store)
+            q1 = engine.add_queue_item("https://kick.com/alice", target_minutes=60)
+            q2 = engine.add_queue_item("https://kick.com/bob", target_minutes=0)
+            self.assertEqual(len(engine.queue), 2)
+            self.assertTrue(engine.move_queue_item(q2.id, -1))
+            self.assertEqual(engine.queue[0].id, q2.id)
+            asyncio.run(engine.queue_item_action(q1.id, "pause"))
+            self.assertEqual(q1.status, "paused")
+            asyncio.run(engine.queue_item_action(q1.id, "reset"))
+            self.assertEqual(q1.status, "queued")
+            self.assertEqual(q1.elapsed_seconds, 0)
+            # Canlı kalan öğe yeniden yüklemede queued'a dönmeli
+            q2.status = "live"
+            store.save_queue(engine.queue)
+            reloaded = store.load_queue()
+            self.assertEqual(reloaded[0].status, "queued")
+
+            # Kampanyadan kanalları kuyruğa ekleme
+            camp = _make_campaign("kc1", "Rust")
+            camp.platform = "kick"
+            camp.is_general = False
+            camp.allowed_channel_logins = ["c_one", "c_two"]
+            camp.allowed_channels = [
+                ChannelPreview(login="c_one", display_name="COne", avatar_url="https://img/1.png"),
+                ChannelPreview(login="c_two", display_name="CTwo"),
+            ]
+            engine._runtimes["kick"].campaigns = [camp]
+            added = engine.add_campaign_to_queue("kick", "kc1", target_minutes=90)
+            self.assertEqual(len(added), 2)
+            self.assertTrue(engine.remove_queue_item(q1.id))
+
+    def test_cookies_io_parsers(self) -> None:
+        netscape = "\n".join(
+            [
+                "# Netscape HTTP Cookie File",
+                "#HttpOnly_.twitch.tv\tTRUE\t/\tTRUE\t0\tauth-token\ttw_tok_abc",
+                ".kick.com\tTRUE\t/\tTRUE\t0\tsession_token\tkick_tok_123",
+                ".example.com\tTRUE\t/\tFALSE\t0\tignored\t1",
+            ]
+        )
+        tw_c = parse_netscape_cookies(netscape, "twitch")
+        self.assertEqual(len(tw_c), 1)
+        self.assertEqual(cookies_to_login_payload("twitch", tw_c)["token"], "tw_tok_abc")
+        kk_c = parse_netscape_cookies(netscape, "kick")
+        self.assertEqual(cookies_to_login_payload("kick", kk_c)["token"], "kick_tok_123")
+        with self.assertRaises(AuthRequiredError):
+            cookies_to_login_payload("twitch", [])
+
+        json_raw = json.dumps([{"name": "NID_AUT", "value": "a1", "domain": ".naver.com"}, {"name": "NID_SES", "value": "s1", "domain": ".naver.com"}])
+        cz_c = parse_netscape_cookies(json_raw, "chzzk")
+        self.assertEqual(cookies_to_login_payload("chzzk", cz_c)["nid_aut"], "a1")
+
+    def test_kick_scope_and_twitch_helpers(self) -> None:
+        now = datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc)
+        g_camp = _make_campaign("g1", "Rust", hours_left=5)
+        g_camp.platform = "kick"
+        g_camp.is_general = True
+        s_camp = _make_campaign("s1", "Rust", hours_left=20)
+        s_camp.platform = "kick"
+        s_camp.is_general = False
+
+        cfg = AppConfig(kick_drop_scope=KickDropScope.STREAMERS_FIRST)
+        self.assertEqual([c.id for c in select_candidate_campaigns([g_camp, s_camp], cfg, now=now)], ["s1", "g1"])
+        cfg.kick_drop_scope = KickDropScope.STREAMERS_ONLY
+        self.assertEqual([c.id for c in select_candidate_campaigns([g_camp, s_camp], cfg, now=now)], ["s1"])
+        cfg.kick_drop_scope = KickDropScope.GENERAL_ONLY
+        self.assertEqual([c.id for c in select_candidate_campaigns([g_camp, s_camp], cfg, now=now)], ["g1"])
+
+        # Twitch AvailableDrops & ChannelPointsContext
+        tw = TwitchProvider(config_getter=lambda: AppConfig(auto_claim_channel_points=True, available_drops_check=True), bandwidth=BandwidthTracker(), log_fn=lambda *_: None, save_session_fn=lambda *_: None)
+        tw.account.authenticated = True
+        ch1 = LiveChannel(platform="twitch", id="10", login="alice", display_name="Alice")
+        ch2 = LiveChannel(platform="twitch", id="20", login="bob", display_name="Bob")
+
+        async def _fake_gql(ops):
+            if isinstance(ops, list):
+                return [
+                    {"data": {"channel": {"viewerDropCampaigns": [{"id": "c-target"}]}}},
+                    {"data": {"channel": {"viewerDropCampaigns": []}}},
+                ]
+            if ops["operationName"] == "ChannelPointsContext":
+                return {"data": {"community": {"id": "10", "channel": {"self": {"communityPoints": {"availableClaim": {"id": "cl-1"}}}}}}}
+            return {"data": {"claimCommunityPoints": {"error": None}}}
+
+        with patch.object(tw, "_gql_request", side_effect=_fake_gql):
+            kept = asyncio.run(tw._filter_by_available_drops([ch1, ch2], _make_campaign("c-target", "Rust")))
+            self.assertEqual([c.login for c in kept], ["alice"])
+            claimed = asyncio.run(tw.check_and_claim_channel_points(ch1))
+            self.assertEqual(claimed, 1)
+
+    def test_instance_lock_debug_dump_and_v11_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / "lock.file"
+            l1 = InstanceLock(lock_path)
+            l2 = InstanceLock(lock_path)
+            self.assertTrue(l1.acquire())
+            self.assertFalse(l2.acquire())
+            l1.release()
+            self.assertTrue(l2.acquire())
+            l2.release()
+
+            store = LocalStore(Path(tmp))
+            engine = MinerEngine(store=store)
+            for rt in engine._runtimes.values():
+                rt.provider.supports_public_campaigns = False
+            engine.config.discord_webhook_url = "https://discord.com/api/webhooks/123/secret"
+            engine.config.telegram_bot_token = "999:tg_secret"
+            engine.config.proxy_url = "http://user:pass@127.0.0.1:8080"
+            dump = engine.get_debug_dump()
+            self.assertEqual(dump["state"]["config"]["discord_webhook_url"], "***REDACTED***")
+            self.assertEqual(dump["state"]["config"]["telegram_bot_token"], "***REDACTED***")
+            self.assertEqual(dump["state"]["config"]["proxy_url"], "***REDACTED***")
+
+            engine._runtimes["twitch"].sub_rewards = [
+                SubRewardReminder(id="twitch:r1", platform="twitch", name="Sub Pack", game_name="Rust")
+            ]
+            app = create_app(engine)
+            with TestClient(app) as client:
+                self.assertEqual(client.get("/static/i18n.js").status_code, 200)
+                sr = client.get("/api/sub-rewards").json()["sub_rewards"]
+                self.assertEqual(len(sr), 1)
+                self.assertEqual(client.post("/api/sub-rewards/twitch:r1/dismiss").status_code, 200)
+                self.assertEqual(len(client.get("/api/sub-rewards").json()["sub_rewards"]), 0)
+                self.assertEqual(client.post("/api/sub-rewards/reset").status_code, 200)
+                self.assertEqual(len(client.get("/api/sub-rewards").json()["sub_rewards"]), 1)
+
+                add_r = client.post("/api/queue", json={"target": "https://kick.com/sinks", "target_minutes": 30})
+                self.assertEqual(add_r.status_code, 200)
+                qid = add_r.json()["item"]["id"]
+                self.assertEqual(len(client.get("/api/queue").json()["queue"]), 1)
+                self.assertEqual(client.post(f"/api/queue/{qid}/action", json={"action": "pause"}).status_code, 200)
+                self.assertEqual(client.post("/api/queue/stop").status_code, 200)
+                self.assertEqual(client.delete(f"/api/queue/{qid}").status_code, 200)
+                self.assertEqual(client.get("/api/channels").status_code, 200)
+                self.assertEqual(client.get("/api/debug/dump").status_code, 200)
+
+                cfg_r = client.put("/api/config", json={"theme": "light", "language": "en"})
+                self.assertEqual(cfg_r.status_code, 200)
+                self.assertEqual(cfg_r.json()["config"]["theme"], "light")
+                self.assertEqual(cfg_r.json()["config"]["language"], "en")
+
+    def test_v11_env_vars(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_p = Path(tmp) / ".env"
+            env_p.write_text(
+                "SDM_PROXY_URL=http://127.0.0.1:9000\n"
+                "SDM_TELEGRAM_BOT_TOKEN=1:abc\n"
+                "SDM_TELEGRAM_CHAT_ID=42\n"
+                "SDM_KICK_DROP_SCOPE=streamers_first\n"
+                "SDM_REMIND_SUB_REWARDS=false\n"
+                "SDM_LANGUAGE=fr\n"
+                "SDM_THEME=light\n",
+                encoding="utf-8",
+            )
+            keys = ("SDM_PROXY_URL", "SDM_TELEGRAM_BOT_TOKEN", "SDM_TELEGRAM_CHAT_ID", "SDM_KICK_DROP_SCOPE", "SDM_REMIND_SUB_REWARDS", "SDM_LANGUAGE", "SDM_THEME")
+            with patch.dict(os.environ, {k: "" for k in keys}, clear=False):
+                for k in keys:
+                    os.environ.pop(k, None)
+                re_env = load_runtime_env(env_p)
+            self.assertEqual(re_env.config_overrides["proxy_url"], "http://127.0.0.1:9000")
+            self.assertEqual(re_env.config_overrides["telegram_chat_id"], "42")
+            self.assertEqual(re_env.config_overrides["kick_drop_scope"], "streamers_first")
+            self.assertFalse(re_env.config_overrides["remind_sub_rewards"])
+            self.assertEqual(re_env.config_overrides["language"], "fr")
+            self.assertEqual(re_env.config_overrides["theme"], "light")
 
 
 if __name__ == "__main__":

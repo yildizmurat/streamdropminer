@@ -12,7 +12,16 @@ from PyQt6.QtGui import QAction, QColor, QIcon, QLinearGradient, QPainter, QPain
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 
-def _build_tray_icon() -> QIcon:
+_TRAY_PALETTES = {
+    "idle": ("#9146FF", "#53FC18", None),
+    "active": ("#22C55E", "#53FC18", "#FFFFFF"),
+    "fetching": ("#38BDF8", "#6366F1", "#FDE047"),
+    "error": ("#EF4444", "#F59E0B", "#FEF08A"),
+}
+
+
+def _build_tray_icon(state: str = "idle") -> QIcon:
+    c1, c2, dot_color = _TRAY_PALETTES.get(state, _TRAY_PALETTES["idle"])
     size = 64
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -20,8 +29,8 @@ def _build_tray_icon() -> QIcon:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
     grad = QLinearGradient(0, 0, size, size)
-    grad.setColorAt(0.0, QColor("#9146FF"))  # Twitch moru
-    grad.setColorAt(1.0, QColor("#53FC18"))  # Kick yeşili
+    grad.setColorAt(0.0, QColor(c1))
+    grad.setColorAt(1.0, QColor(c2))
 
     painter.setBrush(grad)
     painter.setPen(Qt.PenStyle.NoPen)
@@ -35,6 +44,10 @@ def _build_tray_icon() -> QIcon:
     path.cubicTo(16, 37, 19, 30, 32, 14)
     painter.setBrush(QColor("#0B0E14"))
     painter.drawPath(path)
+
+    if dot_color:
+        painter.setBrush(QColor(dot_color))
+        painter.drawEllipse(42, 6, 16, 16)
 
     painter.end()
     return QIcon(pixmap)
@@ -53,11 +66,14 @@ def run_tray(
     on_quit: Callable[[], None],
     get_tooltip: Callable[[], str],
     register_notifier: Callable[[Callable[[str, str], None]], None],
+    get_state: Callable[[], str] | None = None,
 ) -> None:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
 
-    icon = _build_tray_icon()
+    icons = {k: _build_tray_icon(k) for k in _TRAY_PALETTES}
+    icon = icons["idle"]
+    last_state = ["idle"]
     tray = QSystemTrayIcon(icon, app)
     tray.setToolTip("streamdropminer — Hazır")
 
@@ -99,8 +115,16 @@ def run_tray(
     bridge.notify_signal.connect(lambda title, msg: tray.showMessage(title, msg, icon, 6000))
     register_notifier(lambda title, msg: bridge.notify_signal.emit(title, msg))
 
+    def _refresh_tray() -> None:
+        tray.setToolTip(get_tooltip()[:120])
+        if get_state is not None:
+            st = get_state()
+            if st != last_state[0] and st in icons:
+                last_state[0] = st
+                tray.setIcon(icons[st])
+
     timer = QTimer()
-    timer.timeout.connect(lambda: tray.setToolTip(get_tooltip()[:120]))
+    timer.timeout.connect(_refresh_tray)
     timer.start(4000)
 
     tray.show()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
@@ -36,6 +37,13 @@ class KickBrowserMediaMode(str, Enum):
     ALLOW_LOWEST = "allow_lowest"
 
 
+class KickDropScope(str, Enum):
+    ALL = "all"
+    STREAMERS_FIRST = "streamers_first"
+    STREAMERS_ONLY = "streamers_only"
+    GENERAL_ONLY = "general_only"
+
+
 class PlatformState(str, Enum):
     IDLE = "idle"
     AUTHENTICATING = "authenticating"
@@ -53,6 +61,9 @@ class CampaignStatus(str, Enum):
     EXPIRED = "expired"
 
 
+QueueStatus = Literal["queued", "live", "paused", "retry", "finished", "stopped"]
+
+
 class PlatformAccount(BaseModel):
     platform: str
     authenticated: bool = False
@@ -63,6 +74,14 @@ class PlatformAccount(BaseModel):
     client_id: str | None = None
     last_verified_at: str | None = None
     error: str | None = None
+
+
+class ChannelPreview(BaseModel):
+    id: str = ""
+    login: str
+    display_name: str
+    avatar_url: str | None = None
+    url: str = ""
 
 
 class DropReward(BaseModel):
@@ -144,6 +163,7 @@ class DropCampaign(BaseModel):
     is_general: bool = True
     allowed_channel_logins: list[str] = Field(default_factory=list)
     allowed_channel_ids: list[str] = Field(default_factory=list)
+    allowed_channels: list[ChannelPreview] = Field(default_factory=list)
     rewards: list[DropReward] = Field(default_factory=list)
     extra: dict[str, Any] = Field(default_factory=dict)
 
@@ -200,6 +220,68 @@ class DropCampaign(BaseModel):
         return data
 
 
+class SubRewardReminder(BaseModel):
+    """Abonelik / hediye abonelik (Support-a-Streamer vb.) ile alınabilen ücretli kampanya kaydı."""
+
+    id: str
+    platform: str
+    name: str
+    game_name: str = ""
+    brand: str = ""
+    summary: str = ""
+    image_url: str | None = None
+    rule_type: str = "subscribe"  # subscribe | gift_sub | paid | support_streamer | other
+    rule_label: str = "Abonelik / Hediye Abonelik"
+    required_subs: int = 0
+    reward_names: list[str] = Field(default_factory=list)
+    status: CampaignStatus = CampaignStatus.ACTIVE
+    starts_at: str | None = None
+    ends_at: str | None = None
+    external_url: str | None = None
+    about_url: str | None = None
+    is_sitewide: bool = False
+    matches_user_game: bool = False
+    match_reason: str = ""
+    dismissed: bool = False
+
+
+class QueueItem(BaseModel):
+    """Özel izleme kuyruğu öğesi (HyperBeats/KickDropsMiner tarzı hedef dakikalı kuyruk)."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex[:10])
+    platform: str
+    channel: str
+    url: str = ""
+    label: str = ""
+    target_minutes: int = Field(default=0, ge=0, le=10080)  # 0 = sınırsız
+    elapsed_seconds: int = Field(default=0, ge=0)
+    status: QueueStatus = "queued"
+    campaign_id: str | None = None
+    avatar_url: str | None = None
+    created_at: str = Field(default_factory=iso_now)
+    last_checked_at: str | None = None
+    retry_after_ts: float = 0.0
+    error: str | None = None
+
+    @property
+    def elapsed_minutes(self) -> int:
+        return self.elapsed_seconds // 60
+
+    @property
+    def progress_percent(self) -> float:
+        if self.status == "finished":
+            return 100.0
+        if self.target_minutes <= 0:
+            return 0.0
+        return round(min(100.0, (self.elapsed_seconds / (self.target_minutes * 60.0)) * 100.0), 1)
+
+    def to_public_dict(self) -> dict[str, Any]:
+        data = self.model_dump()
+        data["elapsed_minutes"] = self.elapsed_minutes
+        data["progress_percent"] = self.progress_percent
+        return data
+
+
 class WatchSession(BaseModel):
     platform: str
     channel: LiveChannel
@@ -208,6 +290,7 @@ class WatchSession(BaseModel):
     game_name: str | None = None
     active_reward_id: str | None = None
     active_reward_name: str | None = None
+    queue_item_id: str | None = None
     started_at: str = Field(default_factory=iso_now)
     last_heartbeat_at: str | None = None
     heartbeats_sent: int = 0
@@ -246,10 +329,13 @@ class PlatformStatus(BaseModel):
     active_campaigns_count: int = 0
     ready_rewards_count: int = 0
     claimed_session_count: int = 0
+    channel_points_claimed: int = 0
+    tracked_channels_count: int = 0
     last_refresh_at: str | None = None
     last_error: str | None = None
     manual_campaign_id: str | None = None
     manual_channel_login: str | None = None
+    queue_active: bool = False
     supports_public_campaigns: bool = False
     capabilities: list[str] = Field(default_factory=list)
     tier: str = "full"  # full | drops_live | watchlist
@@ -273,23 +359,45 @@ class AppConfig(BaseModel):
     )
     simultaneous_mining: bool = True
     auto_claim: bool = True
+    auto_claim_channel_points: bool = True
     skip_unlinked_campaigns: bool = True
     include_badges_emotes: bool = True
     auto_start_mining: bool = False
+    preempt_higher_priority: bool = True
+    online_delay_seconds: int = Field(default=120, ge=0, le=600)
+    available_drops_check: bool = False
+    connection_quality: int = Field(default=1, ge=1, le=6)
+    broadcaster_languages: list[str] = Field(default_factory=list)
+    remind_sub_rewards: bool = True
+    remind_sub_rewards_all_games: bool = False
     refresh_interval_minutes: int = Field(default=15, ge=3, le=120)
     progress_poll_seconds: int = Field(default=60, ge=30, le=300)
     stall_rotate_minutes: int = Field(default=12, ge=3, le=60)
     twitch_watch_mode: TwitchWatchMode = TwitchWatchMode.HLS_HEAD
     twitch_watch_interval_seconds: int = Field(default=20, ge=15, le=60)
     kick_watch_mode: KickWatchMode = KickWatchMode.WS_HLS
+    kick_drop_scope: KickDropScope = KickDropScope.ALL
     kick_browser_media_mode: KickBrowserMediaMode = KickBrowserMediaMode.BLOCK_SEGMENTS
+    kick_browser_enforce_mute: bool = True
+    kick_browser_hide_player: bool = True
+    kick_browser_mini_player: bool = False
+    kick_browser_persistent_profile: bool = True
     kick_heartbeat_interval_seconds: int = Field(default=30, ge=15, le=90)
     steam_watch_ids: list[str] = Field(default_factory=list)
     soop_watch_channels: list[str] = Field(default_factory=list)
     youtube_watch_channels: list[str] = Field(default_factory=list)
     reference_bitrate_mbps: float = Field(default=6.0, ge=1.0, le=25.0)
+    proxy_url: str = ""
     discord_webhook_url: str = ""
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
     desktop_notifications: bool = True
+    autostart_os: bool = False
+    autostart_tray: bool = False
+    theme: Literal["dark", "light"] = "dark"
+    language: str = "tr"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_to_file: bool = False
 
 
 class LogEntry(BaseModel):

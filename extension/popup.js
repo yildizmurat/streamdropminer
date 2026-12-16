@@ -94,6 +94,15 @@ function renderState() {
     btn.className = "btn btn-primary";
   }
 
+  const matchedSubs = Number(snapshot.sub_rewards_matched_count || 0);
+  const subCard = $("subAlertCard");
+  if (matchedSubs > 0) {
+    subCard.classList.remove("hidden");
+    $("subAlertText").textContent = `💎 Oyunlarınızla eşleşen ${matchedSubs} abonelik/hediye abonelik ödülü var! Detaylar için paneli açın.`;
+  } else {
+    subCard.classList.add("hidden");
+  }
+
   const listEl = $("watchingList");
   listEl.innerHTML = "";
   if (!watching.length) {
@@ -126,6 +135,7 @@ async function init() {
     $("ctxBadge").textContent = currentContext.label;
     if (currentContext.channel) {
       $("btnPinCurrent").classList.remove("hidden");
+      $("btnQueueCurrent").classList.remove("hidden");
     }
   }
 
@@ -169,6 +179,17 @@ $("btnPinCurrent").addEventListener("click", async () => {
     body: { channel_login: currentContext.channel },
   });
   showMsg(res.ok ? `${currentContext.channel} izlemeye alındı!` : res.error, res.ok ? "ok" : "err");
+});
+
+$("btnQueueCurrent").addEventListener("click", async () => {
+  if (!currentContext?.channel) return;
+  const res = await send({
+    type: "API_CALL",
+    method: "POST",
+    path: "/api/queue",
+    body: { platform: currentContext.platform, target: currentContext.channel, target_minutes: 120 },
+  });
+  showMsg(res.ok ? `${currentContext.channel} kuyruğa eklendi!` : res.error, res.ok ? "ok" : "err");
 });
 
 $("btnToggleAll").addEventListener("click", async () => {

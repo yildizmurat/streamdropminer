@@ -61,6 +61,47 @@ class ClaimRequest(BaseModel):
     reward_id: str
 
 
+class QueueAddRequest(BaseModel):
+    target: str
+    platform: str = "kick"
+    target_minutes: int = 0
+    label: str = ""
+    campaign_id: str | None = None
+    avatar_url: str | None = None
+
+
+class QueueAddCampaignRequest(BaseModel):
+    platform: str
+    campaign_id: str
+    target_minutes: int = 0
+    channel_login: str | None = None
+
+
+class QueueUpdateRequest(BaseModel):
+    target_minutes: int | None = None
+    label: str | None = None
+
+
+class QueueActionRequest(BaseModel):
+    action: str
+
+
+class QueueMoveRequest(BaseModel):
+    direction: int
+
+
+class QueueScopeRequest(BaseModel):
+    platform: str | None = None
+
+
+class CookiesImportTxtRequest(BaseModel):
+    content: str = ""
+
+
+class BrowserImportRequest(BaseModel):
+    browser: str = "auto"
+
+
 def _http_error(exc: Exception) -> HTTPException:
     if isinstance(exc, ValueError):
         return HTTPException(status_code=404, detail=str(exc))
@@ -205,16 +246,116 @@ def create_app(engine: MinerEngine | None = None, runtime_env: RuntimeEnv | None
 
     @app.post("/api/notifications/test")
     async def test_notification() -> dict[str, Any]:
-        ok, err = await miner.notifier.notify(
+        ok, err = await miner._send_notification(
             title="Test Bildirimi — streamdropminer",
-            message="Discord webhook bağlantısı ve masaüstü bildirimleri çalışıyor.",
+            message="Masaüstü, Discord webhook ve/veya Telegram bildirimleri çalışıyor.",
             color=0x38BDF8,
-            webhook_url=miner.config.discord_webhook_url,
-            desktop_enabled=miner.config.desktop_notifications,
         )
         if not ok:
             raise HTTPException(status_code=400, detail=err or "Bildirim gönderilemedi.")
         return {"ok": True}
+
+    @app.get("/api/channels")
+    async def get_channels(platform: str | None = Query(default=None)) -> dict[str, Any]:
+        try:
+            return {"channels": miner.get_tracked_channels(platform)}
+        except Exception as exc:
+            raise _http_error(exc)
+
+    @app.get("/api/sub-rewards")
+    async def get_sub_rewards(include_dismissed: bool = Query(default=False)) -> dict[str, Any]:
+        return {"sub_rewards": miner.get_sub_rewards(include_dismissed=include_dismissed)}
+
+    @app.post("/api/sub-rewards/reset")
+    async def reset_sub_rewards() -> dict[str, Any]:
+        miner.reset_sub_rewards()
+        return {"ok": True}
+
+    @app.post("/api/sub-rewards/{reward_id:path}/dismiss")
+    async def dismiss_sub_reward(reward_id: str) -> dict[str, Any]:
+        ok = miner.dismiss_sub_reward(reward_id)
+        if not ok:
+            raise HTTPException(status_code=400, detail="Geçersiz ödül kimliği.")
+        return {"ok": True}
+
+    @app.get("/api/queue")
+    async def get_queue() -> dict[str, Any]:
+        return {"queue": miner.get_queue(), "running": miner.queue_running}
+
+    @app.post("/api/queue")
+    async def add_queue(req: QueueAddRequest) -> dict[str, Any]:
+        try:
+            item = miner.add_queue_item(
+                req.target,
+                platform=req.platform,
+                target_minutes=req.target_minutes,
+                label=req.label,
+                campaign_id=req.campaign_id,
+                avatar_url=req.avatar_url,
+            )
+            return {"ok": True, "item": item.to_public_dict()}
+        except Exception as exc:
+            raise _http_error(exc)
+
+    @app.post("/api/queue/add-campaign")
+    async def add_queue_campaign(req: QueueAddCampaignRequest) -> dict[str, Any]:
+        try:
+            items = miner.add_campaign_to_queue(
+                req.platform,
+                req.campaign_id,
+                target_minutes=req.target_minutes,
+                channel_login=req.channel_login,
+            )
+            return {"ok": True, "count": len(items), "items": [i.to_public_dict() for i in items]}
+        except Exception as exc:
+            raise _http_error(exc)
+
+    @app.post("/api/queue/start")
+    async def start_queue(req: QueueScopeRequest | None = None) -> dict[str, Any]:
+        plat = req.platform if req else None
+        results = await miner.start_queue(plat)
+        return {"ok": True, "results": results, "running": miner.queue_running}
+
+    @app.post("/api/queue/stop")
+    async def stop_queue(req: QueueScopeRequest | None = None) -> dict[str, Any]:
+        plat = req.platform if req else None
+        miner.stop_queue(plat)
+        return {"ok": True, "running": miner.queue_running}
+
+    @app.patch("/api/queue/{item_id}")
+    async def update_queue(item_id: str, req: QueueUpdateRequest) -> dict[str, Any]:
+        try:
+            item = miner.update_queue_item(item_id, target_minutes=req.target_minutes, label=req.label)
+            return {"ok": True, "item": item.to_public_dict()}
+        except Exception as exc:
+            raise _http_error(exc)
+
+    @app.delete("/api/queue/{item_id}")
+    async def delete_queue(item_id: str) -> dict[str, Any]:
+        if not miner.remove_queue_item(item_id):
+            raise HTTPException(status_code=404, detail="Kuyruk öğesi bulunamadı.")
+        return {"ok": True}
+
+    @app.post("/api/queue/{item_id}/action")
+    async def queue_action(item_id: str, req: QueueActionRequest) -> dict[str, Any]:
+        try:
+            item = await miner.queue_item_action(item_id, req.action)
+            return {"ok": True, "item": item.to_public_dict()}
+        except Exception as exc:
+            raise _http_error(exc)
+
+    @app.post("/api/queue/{item_id}/move")
+    async def queue_move(item_id: str, req: QueueMoveRequest) -> dict[str, Any]:
+        if not miner.move_queue_item(item_id, req.direction):
+            raise HTTPException(status_code=400, detail="Taşınamadı.")
+        return {"ok": True}
+
+    @app.get("/api/debug/dump")
+    async def debug_dump() -> JSONResponse:
+        return JSONResponse(
+            content=miner.get_debug_dump(),
+            headers={"Content-Disposition": 'attachment; filename="streamdropminer-dump.json"'},
+        )
 
     @app.post("/api/miner/start")
     async def start_all() -> dict[str, Any]:
@@ -278,6 +419,22 @@ def create_app(engine: MinerEngine | None = None, runtime_env: RuntimeEnv | None
     async def auth_browser(platform: str) -> dict[str, Any]:
         try:
             acc = await miner.launch_browser_login(platform)
+            return {"ok": True, "account": acc.model_dump(mode="json")}
+        except Exception as exc:
+            raise _http_error(exc)
+
+    @app.post("/api/auth/{platform}/import-cookies-txt")
+    async def auth_import_cookies_txt(platform: str, req: CookiesImportTxtRequest) -> dict[str, Any]:
+        try:
+            acc = await miner.import_cookies_txt(platform, req.content)
+            return {"ok": True, "account": acc.model_dump(mode="json")}
+        except Exception as exc:
+            raise _http_error(exc)
+
+    @app.post("/api/auth/{platform}/import-browser")
+    async def auth_import_browser(platform: str, req: BrowserImportRequest) -> dict[str, Any]:
+        try:
+            acc = await miner.import_browser_cookies(platform, req.browser)
             return {"ok": True, "account": acc.model_dump(mode="json")}
         except Exception as exc:
             raise _http_error(exc)

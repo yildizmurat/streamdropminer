@@ -16,10 +16,12 @@ from urllib.parse import quote
 
 from ..models import (
     CampaignStatus,
+    ChannelPreview,
     DropCampaign,
     DropReward,
     LiveChannel,
     PlatformAccount,
+    SubRewardReminder,
     TwitchWatchMode,
     iso_now,
 )
@@ -151,6 +153,16 @@ GQL_OPS: dict[str, dict[str, Any]] = {
     "SlugRedirect": {
         "operationName": "DirectoryGameRedirect",
         "sha256": "1f0300090caceec51f33c5e20647aceff9017f740f223c3c532ba6fa59f6b6cc",
+        "variables": {},
+    },
+    "ChannelPointsContext": {
+        "operationName": "ChannelPointsContext",
+        "sha256": "374314de591e69925fce3ddc2bcf085796f56ebb8cad67a0daa3165c03adc345",
+        "variables": {},
+    },
+    "ClaimCommunityPoints": {
+        "operationName": "ClaimCommunityPoints",
+        "sha256": "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0",
         "variables": {},
     },
 }
@@ -454,6 +466,7 @@ class TwitchProvider(PlatformProvider):
         acl_channels = allow.get("channels") if allow.get("isEnabled", True) else None
         allowed_logins: list[str] = []
         allowed_ids: list[str] = []
+        allowed_channels: list[ChannelPreview] = []
         if isinstance(acl_channels, list) and acl_channels:
             for ch in acl_channels:
                 if not isinstance(ch, dict):
@@ -461,7 +474,17 @@ class TwitchProvider(PlatformProvider):
                 ch_login = ch.get("name") or ch.get("login")
                 ch_id = ch.get("id")
                 if ch_login:
-                    allowed_logins.append(str(ch_login).lower())
+                    login_l = str(ch_login).lower()
+                    allowed_logins.append(login_l)
+                    allowed_channels.append(
+                        ChannelPreview(
+                            id=str(ch_id) if ch_id is not None else "",
+                            login=login_l,
+                            display_name=str(ch.get("displayName") or ch_login),
+                            avatar_url=ch.get("profileImageURL") or None,
+                            url=f"https://www.twitch.tv/{login_l}",
+                        )
+                    )
                 if ch_id is not None:
                     allowed_ids.append(str(ch_id))
 
@@ -552,7 +575,88 @@ class TwitchProvider(PlatformProvider):
             is_general=len(allowed_logins) == 0,
             allowed_channel_logins=allowed_logins,
             allowed_channel_ids=allowed_ids,
+            allowed_channels=allowed_channels,
             rewards=rewards,
+        )
+
+    def _parse_reward_campaign(self, raw: dict[str, Any], now: datetime) -> SubRewardReminder | None:
+        if not isinstance(raw, dict) or not raw.get("id"):
+            return None
+        starts_str = raw.get("startsAt") or raw.get("startAt")
+        ends_str = raw.get("endsAt") or raw.get("endAt")
+        starts_at = _parse_iso(starts_str)
+        ends_at = _parse_iso(ends_str)
+        raw_status = str(raw.get("status") or "").upper()
+        if raw_status == "EXPIRED" or (ends_at is not None and ends_at <= now):
+            return None
+        status = CampaignStatus.UPCOMING if (starts_at is not None and starts_at > now) else CampaignStatus.ACTIVE
+
+        game = raw.get("game") if isinstance(raw.get("game"), dict) else {}
+        brand = str(raw.get("brand") or "").strip()
+        game_name = str(game.get("displayName") or game.get("name") or brand or "").strip()
+        name = str(raw.get("name") or game_name or "Twitch Ödül Kampanyası").strip()
+        summary = str(raw.get("summary") or raw.get("instructions") or "").strip()
+
+        img_node = raw.get("image")
+        image_url: str | None = None
+        if isinstance(img_node, dict):
+            image_url = img_node.get("image1xURL") or img_node.get("image2xURL") or img_node.get("url")
+        elif isinstance(img_node, str):
+            image_url = img_node
+        if not image_url:
+            image_url = raw.get("imageURL") or _clean_box_art(game.get("boxArtURL"))
+
+        unlock = raw.get("unlockRequirements") if isinstance(raw.get("unlockRequirements"), dict) else {}
+        req_subs = int(
+            unlock.get("subsGoal")
+            or raw.get("subsGoal")
+            or raw.get("requiredCount")
+            or raw.get("threshold")
+            or 0
+        )
+
+        reward_names: list[str] = []
+        for rw in raw.get("rewards") or []:
+            if isinstance(rw, dict) and rw.get("name"):
+                reward_names.append(str(rw["name"]))
+                if not image_url and isinstance(rw.get("image"), dict):
+                    image_url = rw["image"].get("image1xURL") or rw["image"].get("url")
+                if not req_subs and rw.get("subsGoal"):
+                    req_subs = int(rw.get("subsGoal") or 0)
+        for edge in raw.get("benefitEdges") or []:
+            b = (edge or {}).get("benefit") or {}
+            if b.get("name"):
+                reward_names.append(str(b["name"]))
+
+        lower_blob = f"{name} {summary}".lower()
+        if "gift" in lower_blob or "hediye" in lower_blob:
+            rule_type = "gift_sub"
+            rule_label = f"{req_subs} Hediye Abonelik" if req_subs > 0 else "Hediye Abonelik / Abonelik"
+        elif "sub" in lower_blob or "abone" in lower_blob or req_subs > 0:
+            rule_type = "support_streamer"
+            rule_label = f"{req_subs} Abonelik (Support a Streamer)" if req_subs > 0 else "Abonelik / Support a Streamer"
+        else:
+            rule_type = "support_streamer"
+            rule_label = "Ödül Kampanyası (Abonelik / Etkinlik)"
+
+        return SubRewardReminder(
+            id=f"twitch:{raw['id']}",
+            platform=self.name,
+            name=name,
+            game_name=game_name or brand or "Twitch",
+            brand=brand,
+            summary=summary[:400],
+            image_url=str(image_url) if image_url else None,
+            rule_type=rule_type,
+            rule_label=rule_label,
+            required_subs=req_subs,
+            reward_names=list(dict.fromkeys(reward_names)),
+            status=status,
+            starts_at=str(starts_str) if starts_str else None,
+            ends_at=str(ends_str) if ends_str else None,
+            external_url=raw.get("externalURL") or "https://www.twitch.tv/drops/campaigns",
+            about_url=raw.get("aboutURL") or None,
+            is_sitewide=bool(raw.get("isSitewide", False)),
         )
 
     async def fetch_campaigns(self) -> list[DropCampaign]:
@@ -561,10 +665,19 @@ class TwitchProvider(PlatformProvider):
         if not self.account.authenticated:
             raise AuthRequiredError("Twitch kampanyaları için giriş yapmalısınız.")
 
-        inv_resp, camp_resp = await asyncio.gather(
-            self._gql_request(_build_gql("Inventory")),
-            self._gql_request(_build_gql("Campaigns")),
-        )
+        fetch_rw = bool(getattr(self.config, "remind_sub_rewards", True))
+        try:
+            inv_resp, camp_resp = await asyncio.gather(
+                self._gql_request(_build_gql("Inventory", {"fetchRewardCampaigns": fetch_rw})),
+                self._gql_request(_build_gql("Campaigns", {"fetchRewardCampaigns": fetch_rw})),
+            )
+        except ProviderError:
+            if not fetch_rw:
+                raise
+            inv_resp, camp_resp = await asyncio.gather(
+                self._gql_request(_build_gql("Inventory", {"fetchRewardCampaigns": False})),
+                self._gql_request(_build_gql("Campaigns", {"fetchRewardCampaigns": False})),
+            )
 
         current_user_inv = (inv_resp.get("data") or {}).get("currentUser") or {}
         inventory = current_user_inv.get("inventory") or {}
@@ -580,6 +693,18 @@ class TwitchProvider(PlatformProvider):
                 merged_raw[str(c["id"])] = c
 
         current_user_camp = (camp_resp.get("data") or {}).get("currentUser") or {}
+        now_sub = datetime.now(timezone.utc)
+        sub_map: dict[str, SubRewardReminder] = {}
+        raw_reward_camps: list[Any] = []
+        raw_reward_camps.extend(current_user_camp.get("rewardCampaignsAvailableToUser") or [])
+        raw_reward_camps.extend(current_user_inv.get("rewardCampaignsAvailableToUser") or [])
+        raw_reward_camps.extend(inventory.get("rewardCampaigns") or [])
+        raw_reward_camps.extend(inventory.get("availableRewards") or [])
+        for rc in raw_reward_camps:
+            parsed_rc = self._parse_reward_campaign(rc, now_sub)
+            if parsed_rc is not None:
+                sub_map[parsed_rc.id] = parsed_rc
+        self.last_sub_rewards = list(sub_map.values())
         available_list = current_user_camp.get("dropCampaigns") or []
         available_map: dict[str, dict[str, Any]] = {
             str(c["id"]): c
@@ -692,63 +817,102 @@ class TwitchProvider(PlatformProvider):
             pass
         return fallback_slug
 
+    async def _filter_by_available_drops(
+        self, channels: list[LiveChannel], campaign: DropCampaign
+    ) -> list[LiveChannel]:
+        """DropsHighlightService_AvailableDrops ile kanalın gerçekten bu kampanyayı verdiğini doğrular."""
+        if not channels:
+            return []
+        verified: list[LiveChannel] = []
+        for batch in _chunked(channels[:30], 15):
+            ops = [_build_gql("AvailableDrops", {"channelID": str(ch.id)}) for ch in batch]
+            try:
+                results = await self._gql_request(ops)
+            except ProviderError:
+                return channels
+            res_list = results if isinstance(results, list) else [results]
+            for ch, item in zip(batch, res_list):
+                v_camps = (((item.get("data") or {}).get("channel") or {}).get("viewerDropCampaigns")) or []
+                ids = {str(vc.get("id") or "") for vc in v_camps if isinstance(vc, dict)}
+                if campaign.id in ids:
+                    ch.drops_enabled = True
+                    verified.append(ch)
+                elif not ids:
+                    ch.drops_enabled = False
+        return verified
+
     async def find_live_channels(self, campaign: DropCampaign) -> list[LiveChannel]:
         if not campaign.is_general and campaign.allowed_channel_logins:
             channels = await self._bulk_stream_info(campaign.allowed_channel_logins)
             if campaign.game_id:
                 matching = [c for c in channels if c.game_id == campaign.game_id]
                 if matching:
-                    return matching
+                    channels = matching
+            if getattr(self.config, "available_drops_check", False) and channels:
+                verified = await self._filter_by_available_drops(channels, campaign)
+                if verified:
+                    return verified
             return channels
 
         slug = campaign.game_slug or slugify_game(campaign.game_name)
-        for filters in (["DROPS_ENABLED"], []):
-            resp = await self._gql_request(
-                _build_gql(
-                    "GameDirectory",
-                    {
-                        "limit": 24,
-                        "slug": slug,
-                        "options": {"systemFilters": filters},
-                    },
-                )
-            )
-            game_node = (resp.get("data") or {}).get("game")
-            if game_node is None and filters == ["DROPS_ENABLED"]:
-                resolved = await self._resolve_slug(campaign.game_name, slug)
-                if resolved != slug:
-                    slug = resolved
-                    continue
-                return []
-            if not isinstance(game_node, dict):
-                continue
-            edges = ((game_node.get("streams") or {}).get("edges")) or []
-            channels: list[LiveChannel] = []
-            for edge in edges:
-                node = (edge or {}).get("node") or {}
-                broadcaster = node.get("broadcaster") or {}
-                if not broadcaster or not broadcaster.get("login"):
-                    continue
-                login = str(broadcaster["login"]).lower()
-                g = node.get("game") or {}
-                channels.append(
-                    LiveChannel(
-                        platform=self.name,
-                        id=str(broadcaster["id"]),
-                        login=login,
-                        display_name=str(broadcaster.get("displayName") or login),
-                        title=str(node.get("title") or ""),
-                        game_name=str(g.get("displayName") or g.get("name") or campaign.game_name),
-                        game_id=str(g["id"]) if g.get("id") else campaign.game_id,
-                        viewers=int(node.get("viewersCount") or 0),
-                        is_live=True,
-                        drops_enabled=bool(filters),
-                        url=f"https://www.twitch.tv/{login}",
-                        stream_id=str(node["id"]) if node.get("id") else None,
+        cq = int(getattr(self.config, "connection_quality", 1) or 1)
+        limit = min(80, max(24, cq * 16))
+        pref_langs = [str(x).upper() for x in (getattr(self.config, "broadcaster_languages", None) or []) if str(x).strip()]
+        lang_attempts = [pref_langs, []] if pref_langs else [[]]
+
+        for langs in lang_attempts:
+            for filters in (["DROPS_ENABLED"], []):
+                resp = await self._gql_request(
+                    _build_gql(
+                        "GameDirectory",
+                        {
+                            "limit": limit,
+                            "slug": slug,
+                            "options": {"systemFilters": filters, "broadcasterLanguages": langs},
+                        },
                     )
                 )
-            if channels:
-                return channels
+                game_node = (resp.get("data") or {}).get("game")
+                if game_node is None and filters == ["DROPS_ENABLED"] and not langs:
+                    resolved = await self._resolve_slug(campaign.game_name, slug)
+                    if resolved != slug:
+                        slug = resolved
+                        continue
+                    return []
+                if not isinstance(game_node, dict):
+                    continue
+                edges = ((game_node.get("streams") or {}).get("edges")) or []
+                channels: list[LiveChannel] = []
+                for edge in edges:
+                    node = (edge or {}).get("node") or {}
+                    broadcaster = node.get("broadcaster") or {}
+                    if not broadcaster or not broadcaster.get("login"):
+                        continue
+                    login = str(broadcaster["login"]).lower()
+                    g = node.get("game") or {}
+                    channels.append(
+                        LiveChannel(
+                            platform=self.name,
+                            id=str(broadcaster["id"]),
+                            login=login,
+                            display_name=str(broadcaster.get("displayName") or login),
+                            title=str(node.get("title") or ""),
+                            game_name=str(g.get("displayName") or g.get("name") or campaign.game_name),
+                            game_id=str(g["id"]) if g.get("id") else campaign.game_id,
+                            viewers=int(node.get("viewersCount") or 0),
+                            is_live=True,
+                            drops_enabled=bool(filters),
+                            url=f"https://www.twitch.tv/{login}",
+                            stream_id=str(node["id"]) if node.get("id") else None,
+                        )
+                    )
+                if channels:
+                    if getattr(self.config, "available_drops_check", False):
+                        verified = await self._filter_by_available_drops(channels, campaign)
+                        if verified:
+                            return verified
+                        continue
+                    return channels
         return []
 
     async def resolve_channel(self, login: str) -> LiveChannel | None:
@@ -989,3 +1153,34 @@ class TwitchProvider(PlatformProvider):
         if status in ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED"):
             return True, "Ödül başarıyla alındı."
         return False, f"Twitch talep yanıtı: {status or 'bilinmiyor'}"
+
+    async def check_and_claim_channel_points(self, channel: LiveChannel) -> int:
+        if not self.account.authenticated or not getattr(self.config, "auto_claim_channel_points", True):
+            return 0
+        try:
+            ctx = await self._gql_request(_build_gql("ChannelPointsContext", {"channelLogin": channel.login}))
+        except ProviderError:
+            return 0
+        community = (ctx.get("data") or {}).get("community") or {}
+        ch_node = community.get("channel") or {}
+        cp = (ch_node.get("self") or {}).get("communityPoints") or {}
+        avail = cp.get("availableClaim")
+        if not isinstance(avail, dict) or not avail.get("id"):
+            return 0
+        claim_id = str(avail["id"])
+        ch_id = str(community.get("id") or ch_node.get("id") or channel.id)
+        if not ch_id:
+            return 0
+        try:
+            res = await self._gql_request(
+                _build_gql("ClaimCommunityPoints", {"input": {"claimID": claim_id, "channelID": ch_id}})
+            )
+            if res.get("errors"):
+                return 0
+            err = ((res.get("data") or {}).get("claimCommunityPoints") or {}).get("error")
+            if err:
+                return 0
+            self.log("INFO", f"Bonus kanal puanı toplandı ({channel.display_name}).")
+            return 1
+        except ProviderError:
+            return 0

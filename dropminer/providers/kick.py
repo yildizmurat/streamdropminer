@@ -15,11 +15,13 @@ import websockets
 from ..desktop import build_helper_cmd, has_webengine, subprocess_kwargs
 from ..models import (
     CampaignStatus,
+    ChannelPreview,
     DropCampaign,
     DropReward,
     KickWatchMode,
     LiveChannel,
     PlatformAccount,
+    SubRewardReminder,
     iso_now,
 )
 from .base import (
@@ -51,6 +53,21 @@ def _parse_dt(value: Any) -> datetime | None:
             return datetime.fromtimestamp(float(text), tz=timezone.utc)
         except ValueError:
             return None
+
+
+_SUB_RULE_KEYWORDS = ("sub", "gift", "abone", "hediye", "paid", "buy", "purchase", "support", "sponsor")
+
+
+def _is_non_watch_rule(rule: Any) -> bool:
+    if not isinstance(rule, dict):
+        return False
+    rid = rule.get("id")
+    rname = str(rule.get("name") or "").strip().lower()
+    if any(k in rname for k in _SUB_RULE_KEYWORDS):
+        return True
+    if rid is not None and str(rid) != "1" and "watch" not in rname and "izle" not in rname:
+        return True
+    return False
 
 
 def _cdn_url(path: str | None) -> str | None:
@@ -279,6 +296,9 @@ class KickProvider(PlatformProvider):
         else:
             status = CampaignStatus.EXPIRED
 
+        if _is_non_watch_rule(raw.get("rule")):
+            return None
+
         rewards: list[DropReward] = []
         for r in raw.get("rewards") or []:
             if not isinstance(r, dict) or not r.get("id"):
@@ -304,12 +324,27 @@ class KickProvider(PlatformProvider):
 
         allowed_logins: list[str] = []
         allowed_ids: list[str] = []
+        allowed_channels: list[ChannelPreview] = []
+        seen_logins: set[str] = set()
         for ch in raw.get("channels") or []:
             if not isinstance(ch, dict):
                 continue
-            slug = ch.get("slug") or (ch.get("user") or {}).get("username")
+            user = ch.get("user") if isinstance(ch.get("user"), dict) else {}
+            slug = ch.get("slug") or user.get("username")
             if slug:
-                allowed_logins.append(str(slug).lower())
+                slug_l = str(slug).lower()
+                if slug_l not in seen_logins:
+                    seen_logins.add(slug_l)
+                    allowed_logins.append(slug_l)
+                    allowed_channels.append(
+                        ChannelPreview(
+                            id=str(ch["id"]) if ch.get("id") is not None else "",
+                            login=slug_l,
+                            display_name=str(user.get("username") or slug),
+                            avatar_url=_cdn_url(user.get("profile_picture") or user.get("profile_pic")),
+                            url=f"https://kick.com/{slug_l}",
+                        )
+                    )
             if ch.get("id") is not None:
                 allowed_ids.append(str(ch["id"]))
 
@@ -341,7 +376,47 @@ class KickProvider(PlatformProvider):
             is_general=len(allowed_logins) == 0,
             allowed_channel_logins=list(dict.fromkeys(allowed_logins)),
             allowed_channel_ids=list(dict.fromkeys(allowed_ids)),
+            allowed_channels=allowed_channels,
             rewards=rewards,
+        )
+
+    def _parse_sub_reward(self, raw: dict[str, Any], now: datetime) -> SubRewardReminder | None:
+        rule = raw.get("rule")
+        if not _is_non_watch_rule(rule):
+            return None
+        cid = str(raw.get("id") or "")
+        if not cid:
+            return None
+        ends_at = _parse_dt(raw.get("ends_at"))
+        starts_at = _parse_dt(raw.get("starts_at"))
+        raw_status = str(raw.get("status") or "").lower()
+        if raw_status == "expired" or (ends_at is not None and ends_at <= now):
+            return None
+        status = CampaignStatus.UPCOMING if (raw_status in ("upcoming", "scheduled") or (starts_at and starts_at > now)) else CampaignStatus.ACTIVE
+        cat = raw.get("category") if isinstance(raw.get("category"), dict) else {}
+        org = raw.get("organization") if isinstance(raw.get("organization"), dict) else {}
+        game_name = str(cat.get("name") or org.get("name") or "Kick")
+        rule_name = str((rule or {}).get("name") or "Abonelik / Özel Kural").strip()
+        r_names = [str(r.get("name")) for r in (raw.get("rewards") or []) if isinstance(r, dict) and r.get("name")]
+        req_units = max((int(r.get("required_units") or 0) for r in (raw.get("rewards") or []) if isinstance(r, dict)), default=0)
+        rl = rule_name.lower()
+        rtype = "gift_sub" if "gift" in rl else ("subscribe" if "sub" in rl else "paid")
+        return SubRewardReminder(
+            id=f"kick:{cid}",
+            platform=self.name,
+            name=str(raw.get("name") or game_name),
+            game_name=game_name,
+            brand=str(org.get("name") or ""),
+            summary=f"Kural: {rule_name}" + (f" ({req_units} adet)" if req_units > 0 else ""),
+            image_url=_cdn_url(cat.get("image_url") or cat.get("banner_image_url") or org.get("logo_url")),
+            rule_type=rtype,
+            rule_label=rule_name,
+            required_subs=req_units if rtype in ("subscribe", "gift_sub") else 0,
+            reward_names=r_names,
+            status=status,
+            starts_at=str(raw.get("starts_at")) if raw.get("starts_at") else None,
+            ends_at=str(raw.get("ends_at")) if raw.get("ends_at") else None,
+            external_url=str(raw.get("url") or raw.get("connect_url") or "https://kick.com/drops/campaigns"),
         )
 
     async def _fetch_progress_raw(self) -> list[dict[str, Any]]:
@@ -412,10 +487,18 @@ class KickProvider(PlatformProvider):
         raw_list = body.get("data") if isinstance(body, dict) else []
         now = datetime.now(timezone.utc)
         campaigns: list[DropCampaign] = []
+        sub_rewards: list[SubRewardReminder] = []
         for raw in raw_list if isinstance(raw_list, list) else []:
+            if not isinstance(raw, dict):
+                continue
+            sub_item = self._parse_sub_reward(raw, now)
+            if sub_item is not None:
+                sub_rewards.append(sub_item)
+                continue
             parsed = self._parse_campaign(raw, now)
             if parsed is not None:
                 campaigns.append(parsed)
+        self.last_sub_rewards = sub_rewards
 
         if self.account.authenticated:
             try:
@@ -492,6 +575,10 @@ class KickProvider(PlatformProvider):
                         return
 
             await asyncio.gather(*[_check(s) for s in campaign.allowed_channel_logins[:24]])
+            if campaign.game_id:
+                matching = [c for c in found if c.game_id == campaign.game_id]
+                if matching:
+                    found = matching
             found.sort(key=lambda c: c.viewers, reverse=True)
             return found
 
@@ -664,10 +751,17 @@ class KickProvider(PlatformProvider):
         self._browser_last_error = None
         self.blocked_media_requests = 0
         media_mode = self.config.kick_browser_media_mode.value
-        cmd = build_helper_cmd(
-            "kick_worker",
-            ["--config-file", str(self._browser_cookie_file), "--media-mode", media_mode],
-        )
+        extra_args = ["--config-file", str(self._browser_cookie_file), "--media-mode", media_mode]
+        if getattr(self.config, "kick_browser_enforce_mute", True):
+            extra_args.append("--enforce-mute")
+        if getattr(self.config, "kick_browser_hide_player", True):
+            extra_args.append("--hide-player")
+        if getattr(self.config, "kick_browser_mini_player", False):
+            extra_args.append("--mini-player")
+        if getattr(self.config, "kick_browser_persistent_profile", True) and self.data_dir is not None:
+            prof_dir = self.data_dir / "browser_profile" / "kick"
+            extra_args.extend(["--profile-dir", str(prof_dir)])
+        cmd = build_helper_cmd("kick_worker", extra_args)
         self._browser_proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
@@ -770,6 +864,13 @@ class KickProvider(PlatformProvider):
             self._last_live_check_at = now_m
             if refreshed is None:
                 return False, f"{channel.display_name} yayını sona erdi."
+            if (
+                self._current_campaign is not None
+                and self._current_campaign.game_id
+                and refreshed.game_id
+                and refreshed.game_id != self._current_campaign.game_id
+            ):
+                return False, f"{channel.display_name} başka oyuna geçti ({refreshed.game_name or 'bilinmiyor'})."
             self._current_channel = refreshed
             channel = refreshed
 

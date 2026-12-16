@@ -116,12 +116,16 @@ async function refreshBadge() {
     const platforms = Object.values(snap.platforms || {});
     const watching = platforms.filter((p) => p.state === "watching").length;
     const ready = platforms.reduce((a, p) => a + (p.ready_rewards_count || 0), 0);
+    const matchedSubs = Number(snap.sub_rewards_matched_count || 0);
     if (ready > 0) {
       await ext.action.setBadgeText({ text: `!${ready}` });
       await ext.action.setBadgeBackgroundColor({ color: "#F59E0B" });
     } else if (watching > 0) {
-      await ext.action.setBadgeText({ text: String(watching) });
+      await ext.action.setBadgeText({ text: matchedSubs > 0 ? `${watching}*` : String(watching) });
       await ext.action.setBadgeBackgroundColor({ color: "#22C55E" });
+    } else if (matchedSubs > 0) {
+      await ext.action.setBadgeText({ text: "SUB" });
+      await ext.action.setBadgeBackgroundColor({ color: "#F59E0B" });
     } else {
       await ext.action.setBadgeText({ text: "" });
     }

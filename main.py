@@ -13,8 +13,10 @@ import webbrowser
 import uvicorn
 
 from dropminer import APP_NAME, __version__
+from dropminer.autostart import InstanceLock
 from dropminer.engine import MinerEngine
 from dropminer.env_config import load_runtime_env
+from dropminer.storage import DATA_DIR
 from dropminer.web.server import create_app
 
 
@@ -61,6 +63,18 @@ def _build_tooltip(engine: MinerEngine) -> str:
     return f"{APP_NAME} ({used_str})\n" + " | ".join(parts)
 
 
+def _compute_tray_state(engine: MinerEngine) -> str:
+    snap = engine.get_state_snapshot()
+    states = [p.get("state") for p in snap["platforms"].values()]
+    if any(s in ("error", "auth_required") for s in states):
+        return "error"
+    if any(s == "watching" for s in states):
+        return "active"
+    if any(s in ("fetching", "authenticating", "claiming") for s in states):
+        return "fetching"
+    return "idle"
+
+
 def main() -> int:
     # PyInstaller frozen (.exe) modunda yardımcı alt süreçleri doğrudan çalıştır
     if len(sys.argv) >= 2 and sys.argv[1] == "--_internal-login":
@@ -81,20 +95,38 @@ def main() -> int:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
     parser = argparse.ArgumentParser(description=f"{APP_NAME} v{__version__} — Düşük kotalı drop madencisi")
+    parser.add_argument("--version", action="version", version=f"{APP_NAME} v{__version__}")
     parser.add_argument("--env-file", default=None, help="Özel .env dosya yolu")
     parser.add_argument("--host", default=None, help="Dinlenecek IP (varsayılan: .env veya 127.0.0.1)")
     parser.add_argument("--port", type=int, default=None, help="Port numarası (varsayılan: .env veya 8765)")
     parser.add_argument("--headless", action="store_true", help="Tarayıcı ve sistem tepsisi olmadan yalnızca sunucu")
     parser.add_argument("--desktop", action="store_true", help="Yerel masaüstü uygulama penceresini aç (PyQt6-WebEngine)")
+    parser.add_argument("--tray", action="store_true", help="Doğrudan sistem tepsisine küçültülmüş başlat")
+    parser.add_argument("--log", action="store_true", help="Günlükleri data/streamdropminer.log dosyasına da yaz")
+    parser.add_argument("--allow-multiple", action="store_true", help="Tek-örnek (lock.file) kilidini atla")
     parser.add_argument("--no-browser", action="store_true", help="Açılışta web tarayıcısını otomatik açma")
     parser.add_argument("--no-tray", action="store_true", help="Sistem tepsisi ikonunu devre dışı bırak")
     args = parser.parse_args()
 
     env = load_runtime_env(args.env_file)
+    if args.log:
+        env.log_to_file = True
+    if args.tray:
+        env.start_tray = True
+    if args.allow_multiple:
+        env.allow_multiple = True
     host = args.host or env.host
     preferred_port = args.port if args.port is not None else env.port
     env.host = host
     env.port = preferred_port
+    env.headless = args.headless or env.headless
+
+    lock: InstanceLock | None = None
+    if not env.allow_multiple:
+        lock = InstanceLock((env.data_dir or DATA_DIR) / "lock.file")
+        if not lock.acquire():
+            print(f"[{APP_NAME}] Aynı veri klasörüyle başka bir örnek zaten çalışıyor (--allow-multiple ile aşılabilir).", flush=True)
+            return 2
 
     headless = args.headless or env.headless
     frozen_default_desktop = getattr(sys, "frozen", False) and (os.getenv("SDM_DESKTOP") is None)
@@ -141,6 +173,9 @@ def main() -> int:
             server.run()
         except KeyboardInterrupt:
             pass
+        finally:
+            if lock is not None:
+                lock.release()
         return 0
 
     # Qt (masaüstü penceresi veya tepsi) ana iş parçacığında, uvicorn ayrı iş parçacığında çalışır
@@ -181,9 +216,11 @@ def main() -> int:
                 on_quit=_request_shutdown,
                 get_tooltip=lambda: _build_tooltip(engine),
                 register_notifier=engine.notifier.set_desktop_callback,
+                get_state=lambda: _compute_tray_state(engine),
+                start_minimized=bool(env.start_tray or engine.config.autostart_tray),
             )
         else:
-            if open_browser and server.started:
+            if open_browser and server.started and not env.start_tray:
                 webbrowser.open(local_url)
             from dropminer.desktop.tray import run_tray
 
@@ -195,10 +232,13 @@ def main() -> int:
                 on_quit=_request_shutdown,
                 get_tooltip=lambda: _build_tooltip(engine),
                 register_notifier=engine.notifier.set_desktop_callback,
+                get_state=lambda: _compute_tray_state(engine),
             )
     finally:
         server.should_exit = True
         server_thread.join(timeout=8.0)
+        if lock is not None:
+            lock.release()
 
     return 0
 
