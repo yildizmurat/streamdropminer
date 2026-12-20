@@ -135,6 +135,17 @@ fun parseNetscapeOrJsonCookies(rawText: String, allowedDomains: List<String> = e
             if (name.isNotBlank()) out[name] = value
         }
     }
+    if (out.isEmpty() && "=" in text) {
+        val cleaned = if (text.startsWith("cookie:", ignoreCase = true)) text.substring(7).trim() else text
+        for (part in cleaned.split(";")) {
+            val idx = part.indexOf('=')
+            if (idx > 0) {
+                val k = part.substring(0, idx).trim()
+                val v = part.substring(idx + 1).trim()
+                if (k.isNotBlank() && !k.contains(' ')) out[k] = v
+            }
+        }
+    }
     return out
 }
 
