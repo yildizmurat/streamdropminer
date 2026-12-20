@@ -784,7 +784,7 @@ class LocalMinerEngine private constructor(context: Context) {
                 addLog("WARNING", prov.name, "${camp.gameName} kanal arama hatası: ${e.message}")
                 continue
             }
-            val filtered = channels.filter { it.login !in rt.skippedChannels }.ifEmpty { channels }
+            val filtered = channels.filter { !rt.skippedChannels.containsKey(it.login) }.ifEmpty { channels }
             for (ch in filtered.take(5)) {
                 if (!rt.running) return false
                 val ok = try {

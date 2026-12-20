@@ -37,4 +37,9 @@ class ServerPrefs(context: Context) {
     var lastClaimedCount: Int
         get() = prefs.getInt("last_claimed_count", -1)
         set(value) = prefs.edit().putInt("last_claimed_count", value).apply()
+
+    companion object {
+        const val MODE_STANDALONE = com.streamdropminer.app.data.MODE_STANDALONE
+        const val MODE_REMOTE = com.streamdropminer.app.data.MODE_REMOTE
+    }
 }

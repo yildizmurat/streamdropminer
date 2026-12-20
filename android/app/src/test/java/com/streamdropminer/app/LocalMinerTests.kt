@@ -204,11 +204,11 @@ class LocalMinerTests {
     @Test
     fun testBandwidthCounterSavings() {
         val bw = BandwidthCounter()
-        bw.recordBytes(2000L, 500L)
-        bw.recordWatchSeconds(60.0)
-        val snap = bw.snapshot(referenceMbps = 6.0)
+        bw.recordHttp("HEAD", 2000L, 500L)
+        bw.recordWatchSeconds(60L)
+        val snap = bw.snapshot(referenceBitrateMbps = 6.0)
         assertEquals(2500L, snap.totalBytes)
         assertTrue(snap.savedBytes > 40_000_000L)
-        assertTrue(snap.savingsPercent > 99.9)
+        assertTrue(snap.savedPercent > 99.9)
     }
 }

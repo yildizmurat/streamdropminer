@@ -676,8 +676,8 @@ private fun DashboardTab(
                             if (ws.activeRewardName.isNotBlank()) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(ws.activeRewardName, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1), modifier = Modifier.weight(1f))
-                                    if (ws.activeRewardRequiredMinutes > 0) {
-                                        Text("${ws.activeRewardMinutes}/${ws.activeRewardRequiredMinutes} dk", style = MaterialTheme.typography.labelSmall, color = Color(0xFF93A1B8))
+                                    if (ws.activeRewardRequiredMin > 0) {
+                                        Text("${ws.activeRewardCurrentMin}/${ws.activeRewardRequiredMin} dk", style = MaterialTheme.typography.labelSmall, color = Color(0xFF93A1B8))
                                     }
                                 }
                                 LinearProgressIndicator(
@@ -708,7 +708,7 @@ private fun DashboardTab(
                                         contentColor = if (p.key == "kick" || p.key == "chzzk") Color.Black else Color.White,
                                     ),
                                 ) { Text(if (p.running) "Durdur" else "Başlat") }
-                                if (ws?.isManual == true) {
+                                if (ws?.manualOverride == true) {
                                     OutlinedButton(onClick = { onClearManual(p) }) { Text("Otomatiğe Dön") }
                                 }
                             }
@@ -807,9 +807,9 @@ private fun CampaignsTab(
                             if (s.rewardNames.isNotEmpty()) {
                                 Text("Ödüller: ${s.rewardNames.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
                             }
-                            val left = formatTimeLeft(s.endsAt)
+                            val left = formatTimeLeft(s.endsAt, s.status)
                             if (left.isNotBlank()) {
-                                Text("Kalan süre: $left", style = MaterialTheme.typography.labelSmall, color = Color(0xFF93A1B8))
+                                Text(left, style = MaterialTheme.typography.labelSmall, color = Color(0xFF93A1B8))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!s.externalUrl.isNullOrBlank()) {
@@ -863,9 +863,9 @@ private fun CampaignsTab(
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("${c.platform.uppercase()} • $statusLabel", style = MaterialTheme.typography.labelSmall, color = statusColor)
-                            val left = formatTimeLeft(if (c.status == "upcoming") c.startsAt else c.endsAt)
+                            val left = formatTimeLeft(if (c.status == "upcoming") c.startsAt else c.endsAt, c.status)
                             if (left.isNotBlank()) {
-                                Text(if (c.status == "upcoming") "Başlar: $left" else "Kalan: $left", style = MaterialTheme.typography.labelSmall, color = Color(0xFF93A1B8))
+                                Text(left, style = MaterialTheme.typography.labelSmall, color = Color(0xFF93A1B8))
                             }
                         }
                         if (!c.isAccountLinked) {
@@ -1185,12 +1185,12 @@ private fun SettingsTab(
     var availDrops by remember(localConfig) { mutableStateOf(localConfig.availableDropsCheck) }
     var remindSubs by remember(localConfig) { mutableStateOf(localConfig.remindSubRewards) }
 
-    var steamList by remember(localConfig) { mutableStateOf(localConfig.steamWatchlist.joinToString(", ")) }
-    var soopList by remember(localConfig) { mutableStateOf(localConfig.soopWatchlist.joinToString(", ")) }
-    var ytList by remember(localConfig) { mutableStateOf(localConfig.youtubeWatchlist.joinToString(", ")) }
-    var vkList by remember(localConfig) { mutableStateOf(localConfig.vkvideoWatchlist.joinToString(", ")) }
-    var biliList by remember(localConfig) { mutableStateOf(localConfig.bilibiliWatchlist.joinToString(", ")) }
-    var douyuList by remember(localConfig) { mutableStateOf(localConfig.douyuWatchlist.joinToString(", ")) }
+    var steamList by remember(localConfig) { mutableStateOf(localConfig.steamWatchIds.joinToString(", ")) }
+    var soopList by remember(localConfig) { mutableStateOf(localConfig.soopWatchChannels.joinToString(", ")) }
+    var ytList by remember(localConfig) { mutableStateOf(localConfig.youtubeWatchChannels.joinToString(", ")) }
+    var vkList by remember(localConfig) { mutableStateOf(localConfig.vkvideoWatchChannels.joinToString(", ")) }
+    var biliList by remember(localConfig) { mutableStateOf(localConfig.bilibiliWatchRooms.joinToString(", ")) }
+    var douyuList by remember(localConfig) { mutableStateOf(localConfig.douyuWatchRooms.joinToString(", ")) }
 
     Column(
         modifier = Modifier
@@ -1287,12 +1287,12 @@ private fun SettingsTab(
                             includeBadgesEmotes = includeBadges,
                             availableDropsCheck = availDrops,
                             remindSubRewards = remindSubs,
-                            steamWatchlist = parseCsvList(steamList),
-                            soopWatchlist = parseCsvList(soopList),
-                            youtubeWatchlist = parseCsvList(ytList),
-                            vkvideoWatchlist = parseCsvList(vkList),
-                            bilibiliWatchlist = parseCsvList(biliList),
-                            douyuWatchlist = parseCsvList(douyuList),
+                            steamWatchIds = parseCsvList(steamList),
+                            soopWatchChannels = parseCsvList(soopList),
+                            youtubeWatchChannels = parseCsvList(ytList),
+                            vkvideoWatchChannels = parseCsvList(vkList),
+                            bilibiliWatchRooms = parseCsvList(biliList),
+                            douyuWatchRooms = parseCsvList(douyuList),
                         )
                     )
                 },

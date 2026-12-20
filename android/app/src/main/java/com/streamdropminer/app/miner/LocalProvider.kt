@@ -98,7 +98,7 @@ fun resolveRelativeUrl(baseUrl: String, relative: String): String {
     }
 }
 
-fun parseNetscapeOrJsonCookies(rawText: String, allowedDomains: List<String>): Map<String, String> {
+fun parseNetscapeOrJsonCookies(rawText: String, allowedDomains: List<String> = emptyList()): Map<String, String> {
     val text = rawText.trim()
     if (text.isBlank()) return emptyMap()
     val out = linkedMapOf<String, String>()

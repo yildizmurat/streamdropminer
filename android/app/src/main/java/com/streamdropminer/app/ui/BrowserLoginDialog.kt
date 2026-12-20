@@ -125,7 +125,7 @@ fun BrowserLoginDialog(
         val sec = manualSecondary.trim()
         if (raw.isBlank()) return null
 
-        val parsedCookies = parseNetscapeOrJsonCookies(raw)
+        val parsedCookies = parseNetscapeOrJsonCookies(raw, platform.cookieDomains)
         if (parsedCookies.isNotEmpty() && ("=" in raw || "\t" in raw || raw.startsWith("[") || raw.startsWith("{"))) {
             payloadFromCookies(parsedCookies)?.let { return it }
             val hdr = parsedCookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
