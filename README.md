@@ -25,7 +25,7 @@
 
 **streamdropminer** monitors and farms game stream drops in the background across **10 platforms** with minimal bandwidth usage (typically a few KB/min instead of ~45 MB/min for 1080p60 video).
 
-It ships with a **Windows & Linux desktop app** (`PyQt6-WebEngine` + system tray), a **headless server mode** for Raspberry Pi / Linux VPS (`.env` + `systemd` + Docker), a **Chrome/Edge/Brave/Firefox companion extension**, an **Android companion app** (Kotlin / Jetpack Compose + PWA + Termux), and a real-time web control panel.
+It ships with a **Windows & Linux desktop app** (`PyQt6-WebEngine` + system tray), a **standalone Android app** (native Kotlin + OkHttp/WebSocket + Android Foreground Service — runs directly on your phone with **no PC/Raspberry Pi/Termux needed**, plus optional Remote Server mode), a **headless server mode** for Raspberry Pi / Linux VPS (`.env` + `systemd` + Docker), a **Chrome/Edge/Brave/Firefox companion extension**, and a real-time web control panel.
 
 Originally written with inspiration from [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) (MIT), [kickautodrops](https://github.com/PBA4EVSKY/kickautodrops) (MIT), [KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner), [StreamDropCollector](https://github.com/tsgsOFFICIAL/StreamDropCollector) (MIT), and [chzzk-drop-keeper](https://github.com/cm745633/chzzk-drop-keeper) (MIT).
 
@@ -46,7 +46,9 @@ Originally written with inspiration from [TwitchDropsMiner](https://github.com/D
 
 > **Note on excluded platforms & tools:** Trovo (DNS unreachable), DLive (discontinued), OPENREC (redirects to `mellow-fan.com`), Rumble (Cloudflare `HTTP 403`), TikTok LIVE (signed mobile API), and Discord Quests (self-bot risk) are not included. Anti-bot/CAPTCHA bypass tools (`undetected-chromedriver`, `curl_cffi` TLS impersonation, Cloudflare solvers) and Chrome `.crx` loading are intentionally **not** included — see [durum.md](durum.md).
 
-### Key Features (`v1.1.0`)
+### Key Features (`v1.2.0`)
+
+- **Standalone Android App (No PC / Pi / Termux required):** Native Kotlin + OkHttp + WebSocket engine runs **9 platforms** directly inside an Android Foreground Service (`FOREGROUND_SERVICE_DATA_SYNC`) with ~99.9% bandwidth savings, live notification controls, embedded WebView + `cookies.txt`/token paste login, custom watch queue, all-campaign filters (including unlinked & upcoming), subscription reward reminders, and optional Remote Server mode in Settings.
 
 - **Subscription / Gift-Sub Reward Reminders:** Detects Twitch *Support a Streamer* (`fetchRewardCampaigns`), Kick non-watch subscription/gift rules, and CHZZK non-`TIME_BASED` rewards. Instead of wasting watch time, it alerts you when matching campaigns exist for your priority, watched, active-drop, or recently claimed games (web banner, **Sub Rewards** tab, campaign badge, tray notification, Discord webhook, Telegram bot, and extension badge).
 - **All Campaigns Visible (including Inactive):** Shows active, **unlinked / account-link-required**, **upcoming**, **finished**, and **expired** campaigns with live pill counts, clear badges, and direct account-linking buttons.
@@ -91,7 +93,7 @@ Originally written with inspiration from [TwitchDropsMiner](https://github.com/D
 
 **streamdropminer**, **10 yayın platformundaki** oyun ödüllerini (Drops) **video indirmeden**, arka planda ve **ultra düşük internet kotasıyla** takip edip toplayan çoklu platform madencisidir (1080p60 ~45 MB/dk yerine genellikle birkaç KB/dk).
 
-**Windows ve Linux masaüstü uygulaması** (`PyQt6-WebEngine` + sistem tepsisi), Raspberry Pi / ekransız sunucu modu (`.env` + `systemd` + Docker), **Chrome/Edge/Brave/Firefox eklentisi**, **Android uygulaması** (Kotlin / Jetpack Compose + PWA + Termux) ve canlı web kontrol paneli içerir.
+**Windows ve Linux masaüstü uygulaması** (`PyQt6-WebEngine` + sistem tepsisi), **telefonda tek başına çalışan bağımsız Android uygulaması** (yerel Kotlin + OkHttp/WebSocket + Android Foreground Service — **PC, Raspberry Pi veya Termux olmadan** doğrudan telefonda çalışır, isteğe bağlı uzak sunucu modu da bulunur), Raspberry Pi / ekransız sunucu modu (`.env` + `systemd` + Docker), **Chrome/Edge/Brave/Firefox eklentisi** ve canlı web kontrol paneli içerir.
 
 Mimari olarak [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) (MIT), [kickautodrops](https://github.com/PBA4EVSKY/kickautodrops) (MIT), [KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner), [StreamDropCollector](https://github.com/tsgsOFFICIAL/StreamDropCollector) (MIT) ve [chzzk-drop-keeper](https://github.com/cm745633/chzzk-drop-keeper) (MIT) projelerinden esinlenilerek özgün olarak yazılmıştır.
 
@@ -112,7 +114,9 @@ Mimari olarak [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) (M
 
 > **Eklenmeyen platformlar ve araçlar:** Trovo (DNS hatası), DLive (hizmeti kapandı), OPENREC (`mellow-fan.com`'a yönleniyor), Rumble (Cloudflare `403`), TikTok LIVE (imzalı mobil API) ve Discord Quests (self-bot ban riski) eklenmemiştir. Anti-bot/CAPTCHA atlatma araçları (`undetected-chromedriver`, `curl_cffi` TLS parmak izi taklidi, Cloudflare çözücüler) ve Chrome `.crx` yüklemesi kasıtlı olarak eklenmemiştir — ayrıntılar için [durum.md](durum.md).
 
-### Öne Çıkan Özellikler (`v1.1.0`)
+### Öne Çıkan Özellikler (`v1.2.0`)
+
+- **Telefonda Tek Başına Çalışan Android Uygulaması (PC / Pi / Termux gerekmez):** Yerel Kotlin + OkHttp + WebSocket motoru **9 platformu** doğrudan Android Arka Plan Servisi (`FOREGROUND_SERVICE_DATA_SYNC`) içinde ~%99,9 kota tasarrufuyla çalıştırır; canlı bildirimden durdurma, gömülü WebView + `cookies.txt`/token yapıştırma girişi, özel izleme kuyruğu, tüm kampanya filtreleri (hesap bağlantısı gereken ve yaklaşanlar dahil), abonelik ödülü hatırlatıcıları ve Ayarlar'da isteğe bağlı Uzak Sunucu modu içerir.
 
 - **Abonelik / Hediye Abonelik Ödülü Hatırlatıcısı:** Twitch (*Support a Streamer* / `fetchRewardCampaigns`), Kick (izleme dışı abonelik/hediye kuralları) ve CHZZK (`TIME_BASED` dışı koşullar) üzerindeki ücretli kampanyaları yakalar; boşa izlemek yerine **öncelikli, izlediğiniz, aktif drop'u olan veya ödül aldığınız oyunlarda** çıktığında web paneli banner'ı, **Abonelik** sekmesi, kampanya rozeti, masaüstü tepsi bildirimi, Discord webhook, Telegram bot ve eklenti rozetiyle uyarır.
 - **Aktif Olmayan Kampanyaları Gösterme:** Aktif, **hesap bağlantısı gereken**, **yaklaşan**, **tamamlanan** ve **süresi dolan** tüm kampanyalar canlı sayaçlı filtrelerle ve doğrudan `Bağla ↗` düğmeleriyle varsayılan olarak listelenir.
