@@ -880,7 +880,8 @@ class TwitchLocalProvider(
         val claimId = reward.claimId ?: account.userId?.let { "$it#${campaign.id}#${reward.id}" }
             ?: return false to "claim_id bulunamadı."
         val resp = gqlRequestObj(buildOp("ClaimDrop", JSONObject().put("input", JSONObject().put("dropInstanceID", claimId))))
-        if (resp.optJSONArray("errors") != null) return false to resp.optJSONArray("errors").toString()
+        val errs = resp.optJSONArray("errors")
+        if (errs != null) return false to errs.toString()
         val status = resp.optJSONObject("data")?.optJSONObject("claimDropRewards")?.optString("status").orEmpty()
         return if (status == "ELIGIBLE_FOR_ALL" || status == "DROP_INSTANCE_ALREADY_CLAIMED") {
             true to "Ödül başarıyla alındı."
