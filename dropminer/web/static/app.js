@@ -990,7 +990,7 @@
     call("ready");
     call("expand");
     call("setup_swipe_behavior", { allow_vertical_swipe: false }); // sayfayı kaydırırken uygulama kapanmasın
-    if (!["android", "android_x", "ios"].includes(launch.get("tgWebAppPlatform"))) call("request_fullscreen"); // bilgisayarda tam genişlik
+    if (launch.has("tgWebAppFullscreen")) call("exit_fullscreen"); // hep pencere olarak açılır, ekranı kaplamaz
     call("request_safe_area");
     call("request_content_safe_area");
   }

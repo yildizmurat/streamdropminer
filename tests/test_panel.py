@@ -95,6 +95,10 @@ class PanelConsistencyTests(unittest.TestCase):
         looked_up = set(re.findall(r'(?:\$|onInput|setStatus)\("([\w-]+)"', self.all_js))
         self.assertEqual(sorted(looked_up - ids), [])
 
+    def test_mini_app_never_asks_for_full_screen(self) -> None:
+        self.assertIn('call("exit_fullscreen")', self.js["app.js"])
+        self.assertNotIn("request_fullscreen", self.all_js)
+
     def test_service_worker_caches_every_script(self) -> None:
         worker = _read("sw.js")
         for src in re.findall(r'(?:src|href)="(/static/[\w.-]+\.(?:js|css))"', self.html):
