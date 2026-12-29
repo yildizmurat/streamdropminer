@@ -1,0 +1,5 @@
+# Windows / Linux masaüstü penceresi, sistem tepsisi ve gömülü tarayıcı girişi
+-r requirements-core.txt
+PyQt6>=6.7.0
+PyQt6-WebEngine>=6.7.0
+# browser-cookie3>=0.19.1  # isteğe bağlı: yerel tarayıcıdan (Chrome/Edge/Firefox) çerez içe aktarma

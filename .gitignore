@@ -1,0 +1,57 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+/data*/
+*.log
+.pytest_cache/
+/dist/
+pyinstaller_build/
+*.spec
+extension/dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+obsidian-vault/.obsidian/workspace*.json
+
+# --- Kişisel veri: aşağıdakiler hiçbir zaman gönderilmez ---
+# Ortam dosyaları (yalnızca boş örnek dosya gider)
+.env
+.env.*
+*.env
+!.env.example
+# Oturum, çerez, panel anahtarı ve hesap kayıtları (data/ dışına kopyalanırsa)
+sessions.dat
+.panel_secret
+owners.json
+reward_codes.json
+steam_library.json
+*cookies*.txt
+*cookies*.json
+# İmza, VPN ve TLS anahtarları
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+*.conf
+# Yedekler ve arşivler
+*.bak
+*.bozuk
+*.tgz
+*.tar.gz
+*.zip
+*.7z
+# Ekran görüntüleri ve bu bilgisayara özel araç ayarları
+[Ss]creenshot*
+[Ee]kran*
+.claude/
+.vscode/
+.idea/
+obsidian-vault/.trash/
+# Kişisel veri denetiminin yerel raporu
+/kisisel-veri-raporu.md

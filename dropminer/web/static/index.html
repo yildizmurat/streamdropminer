@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>streamdropminer</title>
+  <meta name="theme-color" content="#0c0f14" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="overlay hidden" id="authOverlay">
+    <form class="dialog auth-dialog" id="panelLoginForm">
+      <img src="/static/icon-192.png" alt="" width="44" height="44" />
+      <h2 data-i18n="panel_locked">Panel kilitli</h2>
+      <p class="muted" id="panelLoginHint"></p>
+      <div class="note note-danger hidden" id="panelLoginError" role="alert"></div>
+      <div class="stack" id="panelPasswordFields">
+        <input type="password" class="input" id="panelPasswordInput" data-i18n-placeholder="panel_password" autocomplete="current-password" required />
+        <button type="submit" class="btn btn-primary" data-i18n="btn_unlock">Kilidi aç</button>
+      </div>
+      <a class="btn hidden" id="btnSso" href="/api/panel-auth/oidc/login" data-i18n="btn_sso">Tek oturumla giriş yap</a>
+    </form>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/home">
+        <svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+          <defs>
+            <linearGradient id="sdmGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#9146FF" />
+              <stop offset="100%" stop-color="#53FC18" />
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#sdmGrad)" />
+          <path d="M32 14 C44 29 48 36 48 41 A16 16 0 1 1 16 41 C16 36 20 29 32 14 Z" fill="#0B0E14" />
+        </svg>
+        <span>streamdropminer</span>
+      </a>
+      <nav class="nav" id="mainNav" aria-label="Menü">
+        <a href="#/home" data-page="home"><i data-icon="home"></i><span data-i18n="page_home">Ana Sayfa</span></a>
+        <a href="#/discover" data-page="discover"><i data-icon="compass"></i><span data-i18n="page_discover">Keşfet</span></a>
+        <a href="#/games" data-page="games"><i data-icon="list"></i><span data-i18n="page_games">Oyunlar</span></a>
+        <a href="#/channels" data-page="channels"><i data-icon="radio"></i><span data-i18n="page_channels">Kanallar</span></a>
+        <a href="#/points" data-page="points"><i data-icon="gem"></i><span data-i18n="page_points">Puanlar</span></a>
+        <a href="#/inventory" data-page="inventory"><i data-icon="box"></i><span data-i18n="page_inventory">Envanter</span><b class="nav-count hidden" id="navReady"></b></a>
+        <a href="#/settings" data-page="settings"><i data-icon="gear"></i><span data-i18n="page_settings">Ayarlar</span></a>
+      </nav>
+      <div class="topbar-side">
+        <span class="live-dot" id="wsDot" title=""></span>
+        <a class="version" id="appVersion" href="https://github.com/yildizmurat/streamdropminer" target="_blank" rel="noopener"></a>
+        <button type="button" class="icon-btn hidden" id="btnView"></button>
+        <button type="button" class="icon-btn" id="btnThemeToggle" data-i18n-title="theme_toggle"></button>
+        <button type="button" class="icon-btn hidden" id="btnPanelLogout" data-i18n-title="btn_lock"><i data-icon="lock"></i></button>
+        <div class="bell">
+          <button type="button" class="icon-btn" id="btnBell" aria-expanded="false" aria-controls="bellPanel" data-i18n-title="notices"><i data-icon="bell"></i><b class="bell-count hidden" id="bellCount"></b></button>
+          <div class="popover hidden" id="bellPanel"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <div class="note note-warn hidden" id="remoteWarnBanner" data-i18n="remote_warning"></div>
+
+    <!-- ANA SAYFA -->
+    <section class="page" id="page-home" hidden>
+      <div class="page-head">
+        <h1 data-i18n="page_home">Ana Sayfa</h1>
+        <div class="head-status" id="homeStatus"></div>
+        <div class="head-side">
+          <span class="mono muted" id="homeUpdated"></span>
+          <button type="button" class="btn" id="btnToggleAll"></button>
+        </div>
+      </div>
+      <div class="note hidden" id="watchingOff" data-i18n="watching_off_note"></div>
+      <div class="stats" id="homeStats"></div>
+      <div class="home-grid">
+        <div class="stack">
+          <div class="section-head">
+            <h2 data-i18n="now_mining">Şu an izlenenler</h2>
+            <span class="count" id="miningCount">0</span>
+            <div class="actions">
+              <button type="button" class="btn btn-sm" data-action="account-menu"><i data-icon="plus"></i><span data-i18n="add_account_btn">Hesap ekle</span></button>
+              <a class="btn btn-sm" href="#/games"><i data-icon="list"></i><span data-i18n="edit_games">Oyunları düzenle</span></a>
+            </div>
+          </div>
+          <div class="stack" id="miningCards"></div>
+          <div class="panel" id="accountRows"></div>
+          <div class="split">
+            <div class="panel">
+              <div class="panel-head"><h2 data-i18n="recent_claims">Son kazanılanlar</h2><a href="#/inventory/history" data-i18n="see_all">Tümü</a></div>
+              <div id="recentClaims"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2 data-i18n="recent_activity">Son olaylar</h2><a href="#/settings/logs" data-i18n="see_all">Tümü</a></div>
+              <div class="mini-log" id="recentLogs"></div>
+            </div>
+          </div>
+        </div>
+        <aside class="panel upnext">
+          <div class="panel-head"><h2 data-i18n="up_next">Sıradakiler</h2><span class="count" id="upNextCount">0</span></div>
+          <div id="upNext"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- KEŞFET -->
+    <section class="page" id="page-discover" hidden>
+      <div class="page-head">
+        <h1 data-i18n="page_discover">Keşfet</h1>
+        <div class="head-status" id="discoverStatus"></div>
+        <div class="head-side"><button type="button" class="btn" data-action="scan"><i data-icon="refresh"></i><span data-i18n="btn_refresh">Yenile</span></button></div>
+      </div>
+      <div class="segments" id="discoverSegments"></div>
+      <div class="filters">
+        <input type="search" class="input grow" id="discoverSearch" data-i18n-placeholder="discover_search" />
+        <div class="filter-group"><span class="label" data-i18n="platform">Platform</span><div class="pills" id="discoverPlatforms"></div></div>
+        <div class="filter-group"><span class="label" data-i18n="sort">Sırala</span><div class="pills" id="discoverSort"></div></div>
+        <div class="filter-group">
+          <label class="check"><input type="checkbox" id="discoverHideAdded" /><span data-i18n="hide_added">Eklenenleri gizle</span></label>
+          <label class="check"><input type="checkbox" id="discoverLinkedOnly" /><span data-i18n="linked_only">Yalnızca bağlı oyun hesapları</span></label>
+          <label class="check"><input type="checkbox" id="discoverChannelOnly" /><span data-i18n="channel_only">Yalnızca kanala özel</span></label>
+        </div>
+      </div>
+      <div class="stack" id="discoverList"></div>
+      <button type="button" class="btn btn-block hidden" id="discoverMore" data-i18n="load_more">Daha fazla göster</button>
+    </section>
+
+    <!-- OYUNLAR -->
+    <section class="page" id="page-games" hidden>
+      <div class="page-head">
+        <h1 data-i18n="page_games">Oyunlar</h1>
+        <div class="head-status" id="gamesStatus"></div>
+        <div class="head-side">
+          <div class="segments segments-sm" id="gamesView"></div>
+          <button type="button" class="btn" data-action="scan"><i data-icon="refresh"></i><span data-i18n="scan_now">Şimdi tara</span></button>
+        </div>
+      </div>
+      <div class="games-grid">
+        <div class="stack rail">
+          <div class="panel pad">
+            <div class="label" data-i18n="watch_rules">Ne izlensin?</div>
+            <div class="rules" id="watchRules"></div>
+          </div>
+          <div class="panel pad">
+            <div class="label" data-i18n="priority_mode">Sıralama</div>
+            <div class="modes" id="priorityModes"></div>
+          </div>
+          <div class="panel pad">
+            <div class="label" data-i18n="hidden_games">Gizlenen oyunlar</div>
+            <p class="muted small" data-i18n="hidden_games_hint"></p>
+            <div class="chips" id="hiddenGames"></div>
+            <form class="inline-form" id="formAddExcluded">
+              <input type="text" class="input" id="inputAddExcluded" list="discoveredGamesList" data-i18n-placeholder="hide_game_placeholder" />
+              <button type="submit" class="btn" data-i18n="btn_hide">Gizle</button>
+            </form>
+          </div>
+        </div>
+        <div class="stack">
+          <div class="list-bar">
+            <div class="segments segments-sm" id="gameLists" hidden></div>
+            <form class="inline-form" id="formAddList">
+              <input type="text" class="input" id="inputListName" maxlength="40" autocomplete="off" data-i18n-placeholder="list_name_placeholder" required />
+              <button type="submit" class="btn btn-sm" data-i18n="btn_create_list">Liste oluştur</button>
+            </form>
+          </div>
+          <div class="list-tools" id="listTools" hidden></div>
+          <form class="search-add" id="formAddPriority">
+            <i data-icon="search"></i>
+            <input type="text" id="inputAddPriority" list="discoveredGamesList" autocomplete="off" data-i18n-placeholder="add_game_placeholder" />
+            <button type="submit" class="btn btn-primary btn-sm" data-i18n="btn_add">Ekle</button>
+            <button type="button" class="btn btn-sm" data-action="steam-open"><i data-icon="box"></i><span data-i18n="steam_open">Steam'den ekle</span></button>
+          </form>
+          <datalist id="discoveredGamesList"></datalist>
+          <div class="stack" id="gamesList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KANALLAR -->
+    <section class="page" id="page-channels" hidden>
+      <div class="page-head">
+        <h1 data-i18n="page_channels">Kanallar</h1>
+        <div class="head-status" id="channelsStatus"></div>
+        <div class="head-side"><button type="button" class="btn" id="btnReloadChannels"><i data-icon="refresh"></i><span data-i18n="btn_refresh">Yenile</span></button></div>
+      </div>
+      <div class="segments" id="channelsSegments"></div>
+      <div data-view="live">
+        <div class="filters">
+          <input type="search" class="input grow" id="channelsSearch" data-i18n-placeholder="channels_search" />
+          <div class="pills" id="channelsPlatforms"></div>
+          <label class="check"><input type="checkbox" id="channelsLiveOnly" /><span data-i18n="live_only">Yalnızca yayında olanlar</span></label>
+        </div>
+        <div class="panel table-wrap">
+          <table class="table channels-table">
+            <thead><tr>
+              <th data-i18n="col_channel">Kanal</th>
+              <th data-i18n="col_game">Oyun</th>
+              <th class="num" data-i18n="col_priority">Öncelik</th>
+              <th class="num" data-i18n="col_viewers">İzleyici</th>
+              <th><span class="sr-only" data-i18n="col_actions">İşlemler</span></th>
+            </tr></thead>
+            <tbody id="channelsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div data-view="queue" hidden>
+        <p class="muted" data-i18n="queue_hint"></p>
+        <form class="filters" id="formAddQueue">
+          <select class="input" id="queuePlatform" data-i18n-title="platform"></select>
+          <input type="text" class="input grow" id="queueTarget" data-i18n-placeholder="queue_target" required />
+          <label class="check"><span data-i18n="target_minutes">Hedef (dk)</span><input type="number" class="input input-num" id="queueMinutes" min="0" max="10080" value="120" /></label>
+          <button type="submit" class="btn btn-primary" data-i18n="btn_add">Ekle</button>
+          <button type="button" class="btn" id="btnQueueToggle"></button>
+        </form>
+        <div class="panel" id="queueList"></div>
+      </div>
+    </section>
+
+    <!-- PUANLAR -->
+    <section class="page" id="page-points" hidden>
+      <div class="page-head">
+        <h1 data-i18n="page_points">Puanlar</h1>
+        <div class="head-status" id="pointsStatus"></div>
+        <div class="head-side"><button type="button" class="btn" data-action="points-refresh"><i data-icon="refresh"></i><span data-i18n="btn_refresh">Yenile</span></button></div>
+      </div>
+      <div class="stack" id="pointsAccounts"></div>
+    </section>
+
+    <!-- ENVANTER -->
+    <section class="page" id="page-inventory" hidden>
+      <div class="page-head">
+        <h1 data-i18n="page_inventory">Envanter</h1>
+        <div class="head-status" id="inventoryStatus"></div>
+      </div>
+      <div class="segments" id="inventorySegments"></div>
+      <div data-view="progress"><div class="stack" id="inventoryProgress"></div></div>
+      <div data-view="codes" hidden><div class="panel" id="inventoryCodes"></div></div>
+      <div data-view="history" hidden><div class="stack" id="inventoryHistory"></div></div>
+      <div data-view="subs" hidden>
+        <p class="muted" data-i18n="subs_hint"></p>
+        <div class="filters">
+          <label class="check"><input type="checkbox" id="subFilterMatchedOnly" /><span data-i18n="subs_matched_only">Yalnızca oyunlarımla eşleşenler</span></label>
+          <label class="check"><input type="checkbox" id="subFilterShowDismissed" /><span data-i18n="subs_show_dismissed">Gizlenenleri de göster</span></label>
+          <button type="button" class="btn btn-sm" id="btnResetSubRewards" data-i18n="btn_reset_dismissed">Gizlenenleri sıfırla</button>
+        </div>
+        <div class="stack" id="subRewardsGrid"></div>
+      </div>
+    </section>
+
+    <!-- AYARLAR -->
+    <section class="page" id="page-settings" hidden>
+      <div class="page-head"><h1 data-i18n="page_settings">Ayarlar</h1></div>
+      <div class="settings-grid">
+        <nav class="side-nav" id="settingsNav"></nav>
+        <div>
+          <div data-view="accounts">
+            <div class="section-head"><h2 data-i18n="nav_set_accounts">Hesaplar</h2><button type="button" class="btn btn-primary btn-sm section-side" data-action="account-menu"><i data-icon="plus"></i><span data-i18n="add_account_btn">Hesap ekle</span></button></div>
+            <div class="note" data-i18n="same_acc_warn"></div>
+            <div class="stack" id="accountCards"></div>
+            <p class="muted small" data-i18n="multi_account_note"></p>
+            <p class="muted small" data-i18n="privacy_note"></p>
+          </div>
+          <div id="settingsForms"></div>
+          <div data-view="logs" hidden>
+            <div class="filters">
+              <select class="input" id="logFilterPlatform" data-i18n-title="platform"></select>
+              <select class="input" id="logFilterLevel">
+                <option value="all" data-i18n="all_levels">Tüm seviyeler</option>
+                <option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option>
+              </select>
+              <input type="search" class="input grow" id="logSearch" data-i18n-placeholder="log_search" />
+              <label class="check"><input type="checkbox" id="logAutoScroll" checked /><span data-i18n="auto_scroll">Otomatik kaydır</span></label>
+              <button type="button" class="btn" id="btnClearLogs" data-i18n="btn_clear">Temizle</button>
+            </div>
+            <div class="panel log-view" id="logTerminal"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="overlay hidden" id="channelsModal" data-dialog>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="channelsModalTitle">
+      <div class="panel-head">
+        <h2 id="channelsModalTitle"></h2>
+        <button type="button" class="icon-btn" data-action="close-modal" data-i18n-title="btn_close"><i data-icon="x"></i></button>
+      </div>
+      <div class="inline-form pad">
+        <input type="search" class="input grow" id="modalChannelSearch" data-i18n-placeholder="pin_placeholder" data-i18n-title="pin_placeholder" />
+        <label class="check"><span data-i18n="target_minutes">Hedef (dk)</span><input type="number" class="input input-num" id="modalQueueMinutes" min="0" max="10080" value="120" /></label>
+        <button type="button" class="btn btn-primary btn-sm" id="btnModalAddAll" data-i18n="btn_add_all_queue">Tümünü kuyruğa ekle</button>
+      </div>
+      <div class="dialog-body" id="channelsModalBody"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="setupWizard" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-label="streamdropminer"><div class="wizard" id="wizardBody"></div></div>
+  </div>
+
+  <div class="overlay hidden" id="accountModal" data-dialog>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+      <div class="panel-head">
+        <h2 id="accountModalTitle" data-i18n="add_account_title">Hangi platforma hesap ekleyeceksiniz?</h2>
+        <button type="button" class="icon-btn" data-action="close-modal" data-i18n-title="btn_close"><i data-icon="x"></i></button>
+      </div>
+      <p class="muted small dialog-note" data-i18n="add_account_hint"></p>
+      <div class="dialog-body" id="accountMenu"></div>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="steamModal" data-dialog>
+    <div class="dialog dialog-wide" role="dialog" aria-modal="true" aria-labelledby="steamModalTitle">
+      <div class="panel-head">
+        <h2 id="steamModalTitle" data-i18n="steam_title">Steam kitaplığı</h2>
+        <button type="button" class="icon-btn" data-action="close-modal" data-i18n-title="btn_close"><i data-icon="x"></i></button>
+      </div>
+      <form class="steam-tools" id="steamProfileForm" data-form="steam-profile" autocomplete="off">
+        <input type="text" class="input grow" id="steamProfile" name="profile" inputmode="url" autocapitalize="off" spellcheck="false" data-i18n-placeholder="steam_profile_placeholder" data-i18n-title="steam_profile" />
+        <button type="submit" class="btn btn-sm btn-primary"><i data-icon="refresh"></i><span data-i18n="steam_from_profile">Profilden oku</span></button>
+        <details class="steam-key">
+          <summary data-i18n="steam_key_title">Bütün oyunlar için Web API anahtarı</summary>
+          <input type="password" class="input" id="steamKey" name="api_key" autocomplete="off" data-i18n-title="steam_key_title" />
+          <p class="muted small"><span data-i18n="steam_key_hint"></span> <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener">steamcommunity.com/dev/apikey</a></p>
+        </details>
+      </form>
+      <div class="steam-tools" id="steamSources"></div>
+      <p class="muted small dialog-note" id="steamNote" role="status"></p>
+      <div class="steam-tools">
+        <input type="search" class="input grow" id="steamSearch" data-i18n-placeholder="steam_search" />
+        <label class="check"><input type="checkbox" id="steamOnlyDrops" /><span data-i18n="steam_only_drops">Yalnızca şu an ödülü olanlar</span></label>
+      </div>
+      <div class="dialog-body" id="steamList"></div>
+      <div class="dialog-foot" id="steamFoot"></div>
+    </div>
+  </div>
+
+  <div class="overlay login-overlay hidden" id="webLoginModal" data-dialog>
+    <div class="dialog login-dialog" role="dialog" aria-modal="true" aria-labelledby="webLoginTitle">
+      <div class="panel-head">
+        <h2 id="webLoginTitle"></h2>
+        <span class="mono muted clip" id="webLoginHost"></span>
+        <button type="button" class="icon-btn" data-action="web-login-close" data-i18n-title="btn_close"><i data-icon="x"></i></button>
+      </div>
+      <p class="muted small dialog-note pad-top" data-i18n="web_login_hint"></p>
+      <div class="login-stage" id="webLoginStage" tabindex="0" role="application" data-i18n-title="web_login_page">
+        <canvas id="webLoginScreen" width="2" height="2"></canvas>
+        <div class="login-cover" id="webLoginCover" role="status"></div>
+      </div>
+      <form class="login-type" id="webLoginType" autocomplete="off">
+        <input type="text" class="input grow" id="webLoginText" data-i18n-placeholder="web_login_text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <button type="submit" class="btn btn-primary" data-i18n="web_login_send">Yaz</button>
+      </form>
+      <div class="login-foot">
+        <button type="button" class="btn btn-sm" data-action="web-login-back" data-i18n="btn_back">Geri</button>
+        <button type="button" class="btn btn-sm" data-action="web-login-clear" data-i18n="web_login_clear">Kutuyu temizle</button>
+        <button type="button" class="btn btn-sm" data-action="web-login-enter">Enter ↵</button>
+        <button type="button" class="btn btn-sm section-side" data-action="web-login-done" data-i18n="web_login_done">Giriş yaptım</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toastContainer" role="status" aria-live="polite"></div>
+  <script src="/static/i18n.js"></script>
+  <script src="/static/ui-core.js"></script>
+  <script src="/static/views.js"></script>
+  <script src="/static/settings.js"></script>
+  <script src="/static/login.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/
+.env
+.git/
+android/
+extension/
+build/
+dist/
+tests/
+*.log
