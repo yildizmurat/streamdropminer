@@ -1,9 +1,7 @@
 name: Release
 
+# Yalnızca elle başlatılır: etiketle başlasaydı, taslak yayımlanınca yeniden derleyip paketlerin üzerine yazabilirdi.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
