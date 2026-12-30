@@ -8,7 +8,7 @@ updated: 2026-12-29
 ← [[00 - Ana Sayfa (MOC)]]
 
 ## Hazır Sürümler (GitHub Releases)
-Adres: https://github.com/yildizmurat/streamdropminer/releases (depo 2026-12-29'da yeniden oluşturuldu, henüz hazır paket yok; o zamana kadar kaynak koddan çalıştırın)
+Adres: https://github.com/yildizmurat/streamdropminer/releases/latest
 
 - **Windows x64:** `streamdropminer-vX.Y.Z-windows-x64.zip` dosyasını çıkarın ve `streamdropminer.exe` çalıştırın. `_internal/` klasörü `.exe` ile **aynı dizinde** kalmalıdır.
 - **Linux Masaüstü x64:** `streamdropminer-vX.Y.Z-linux-desktop-x64.tar.gz` → `./streamdropminer --desktop`

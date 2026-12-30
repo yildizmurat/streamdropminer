@@ -10,7 +10,7 @@ updated: 2026-12-29
 > [!info] Proje Özeti
 > **streamdropminer**, **10 yayın platformundaki** oyun drop'larını video indirmeden, düşük kotalı olarak takip edip toplayan çoklu platform madencisidir (`v1.3.0`).
 > - **GitHub:** https://github.com/yildizmurat/streamdropminer
-> - **Releases:** https://github.com/yildizmurat/streamdropminer/releases (yeni depoda henüz sürüm yok)
+> - **Releases:** https://github.com/yildizmurat/streamdropminer/releases
 > - **Wiki:** https://github.com/yildizmurat/streamdropminer/wiki
 
 ## Hızlı Gezinti
@@ -51,8 +51,7 @@ updated: 2026-12-29
 ## Mevcut Durum Özeti
 | Metrik | Değer |
 | :--- | :--- |
-| Program sürümü | `v1.3.0` (yeni depoda henüz yayımlanmadı) |
-| Sıradaki sürüm | Henüz yayımlanmadı: [[Sürüm Geçmişi (Changelog)]] |
+| Yayımlanan sürüm | `v1.3.0`: [[Sürüm Geçmişi (Changelog)]] |
 | Desteklenen Platform | `10` (3 tam, 2 canlı `[Drops]`, 5 takip listesi) |
-| Birim / API Testleri | `348` test, `17` dosya, tamamı geçti |
+| Birim / API Testleri | `349` test, `17` dosya, tamamı geçti |
 | Yerel `.exe` | `dist/streamdropminer/streamdropminer.exe` |

@@ -46,5 +46,6 @@ flowchart LR
 - `android/` — Kotlin + Jetpack Compose + Material 3 eşlikçi uygulama.
 - `deploy/`: `install-raspberrypi.sh` ([[Raspberry Pi Kurulum Dosyası]]), `install-linux.sh`, `install-termux.sh`, systemd birimi.
 - `build/build_desktop.py` — PyInstaller derleyici (`--onedir`, isteğe bağlı `--headless`).
+- `.github/workflows/release.yml` — paketleri bütün platformlar için derler ve taslak sürüm açar; sürüm notu `.github/release-notes.md`.
 
 İlgili: [[API Uç Noktaları]] · [[Özellikler ve Referanslar]]

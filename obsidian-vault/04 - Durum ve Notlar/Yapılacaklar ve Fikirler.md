@@ -32,7 +32,6 @@ updated: 2026-12-29
 ## Geliştirme Fikirleri
 - [x] (Python) `ChallengeRequiredError` / `401` alındığında Telegram/Discord'a tek seferlik bildirim + oturum yenilenince otomatik devam (`auto-resume`) + `429` artan bekleme (`exponential backoff`).
 - [ ] Aynı duraklat / bildir / devam et akışını Android yerel motoruna (`LocalMinerEngine.kt`) taşı.
-- [ ] `.github/workflows/release.yml` depoda yok, bu yüzden hazır paketler otomatik oluşmuyor; geri konacaksa Node 20 uyarısı veren action sürümlerini de güncelle.
 - [x] `FacebookGamingProvider.get_watch_mode_label()` içinde `--headless` bayrağını doğrudan göster.
 - [ ] Android yerel motoruna Twitch canlı bildirimlerini, birden çok hesabı, en düşük kaliteyi ve SOOP/VK ödül almayı taşı.
 - [ ] Hesap başına OpenVPN desteği (şu an yalnızca WireGuard).

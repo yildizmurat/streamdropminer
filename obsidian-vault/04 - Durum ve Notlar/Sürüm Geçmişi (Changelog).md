@@ -8,9 +8,9 @@ updated: 2026-12-29
 ← [[00 - Ana Sayfa (MOC)]]
 
 > [!note] GitHub deposu 2026-12-29'da tek commit ile yeniden oluşturuldu
-> `v1.0.0`–`v1.3.0` etiketleri, sürüm sayfaları, hazır paketleri ve aşağıdaki commit numaraları artık GitHub'da yok.
+> `v1.0.0`–`v1.2.0` sürümleri ve aşağıdaki commit numaraları artık GitHub'da yok. `v1.3.0` yeni özelliklerle 2026-12-30'da yeniden yayımlandı.
 
-## Yayımlanmamış (`v1.3.0` sonrası)
+## `v1.3.0` — 2026-12-30
 - [[Telegram Botu ve Mini App]]: panel Telegram'ın içinde açılır, bot yalnızca izinli kişilerle özel sohbette çalışır, tünel yeniden başlatılıp adresi görülür, yayın izleme kapatılabilir.
 - [[Panel İçinde Giriş Penceresi]]: hesaplar uzaktan, sitenin gerçek giriş sayfasıyla eklenir.
 - [[Steam Profilinden Oyun Okuma]]: herkese açık profilden, girişsiz ve Chromium'suz.
@@ -18,8 +18,6 @@ updated: 2026-12-29
 - [[Birden Çok Oyun]]: oyunlar sırayla ya da iki kanal birden izlenir; ikinci yayının sayılıp sayılmadığı ölçülür.
 - [[Hata Denetimi]]: panelden, Telegram'dan ve komut satırından; kurulum dosyası da sonunda çalıştırır.
 - [[Raspberry Pi Kurulum Dosyası]]: bellek sınırı ve seçenekler dosyanın başında.
-
-## `v1.3.0` — 2026-12-28
 - Yeni panel (Ana Sayfa, Keşfet, Oyunlar, Kanallar, Puanlar, Envanter, Ayarlar) ve ilk kurulum sihirbazı.
 - Platform başına 10 hesap, birlikte ilerleyen ödüller, yalnızca listedeki oyunlar / bağlı ödüller, Steam'den oyun ekleme.
 - Twitch: kodla giriş, canlı bildirimler (PubSub), kampanya taraması, kanal puanları, ödül kodları.
